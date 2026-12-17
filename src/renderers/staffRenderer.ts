@@ -90,9 +90,9 @@ function drawPitchLineLabel(
   staffStep: number,
   mode: LineLabelMode,
   color: string,
-  stepHeight: number
+  noteHeight: number
 ): void {
-  const fontSize = Math.max(8.5, Math.min(11, stepHeight * 0.92));
+  const fontSize = Math.max(8.5, Math.min(11, noteHeight * 0.58));
   if (mode === 'jianpu') {
     drawJianpuLabel(ctx, centerX, centerY, staffStep, color, fontSize);
     return;
@@ -220,24 +220,28 @@ export class StaffRenderer implements IScoreRenderer {
     const staffAreaH = Math.max(48, staffAreaBottom - staffAreaTop);
     const totalVisibleSteps = Math.max(1, visMaxStep - visMinStep + 1);
 
-    // Core geometry formula (SPEC 3.1.A + CHG-002):
-    // H = clamp(staffAreaH / totalVisibleSteps, 6.0, 20.0)
-    // 1 StaffStep = H; adjacent staff lines = 2 * H
-    const H = Math.max(6.0, Math.min(20.0, staffAreaH / totalVisibleSteps));
-    const totalStaffH = totalVisibleSteps * H;
+    // Core geometry formula (CHG-009):
+    // Distance between two adjacent staff lines = H (1 note height)
+    // => 1 StaffStep (line -> space or space -> line) = stepSpacing = H / 2
+    // => Total vertical span of note bars = (totalVisibleSteps + 1) * stepSpacing
+    const stepSpacing = Math.max(4.5, Math.min(10.5, staffAreaH / (totalVisibleSteps + 1)));
+    const H = stepSpacing * 2;
+    const totalStaffH = (totalVisibleSteps + 1) * stepSpacing;
     const gridTopY = staffAreaTop + (staffAreaH - totalStaffH) / 2;
     const gridBottomY = gridTopY + totalStaffH;
 
-    // Build exact step -> Y geometry map
+    // Build exact step -> Y geometry map:
+    // Each step's band [top..bottom] has exact note height H centered at centerY,
+    // so space notes (e.g. D4) exactly fill C4..E4, and line notes (e.g. E4) span ±H/2 around E4!
     const stepRects = new Map<number, PitchBandRect>();
     for (let step = visMaxStep; step >= visMinStep; step--) {
       const idxFromTop = visMaxStep - step;
-      const top = gridTopY + idxFromTop * H;
+      const centerY = gridTopY + stepSpacing + idxFromTop * stepSpacing;
       stepRects.set(step, {
-        top,
-        bottom: top + H,
+        top: centerY - H / 2,
+        bottom: centerY + H / 2,
         height: H,
-        centerY: top + H / 2,
+        centerY,
       });
     }
 
@@ -245,9 +249,9 @@ export class StaffRenderer implements IScoreRenderer {
     if (!payload.maskHideLyrics) {
       const c4Rect = stepRects.get(0);
       if (lyricZone.kind === 'c4-below-treble' && c4Rect) {
-        lyricBandTopY = Math.min(height - lyricBandH - 2, Math.max(c4Rect.centerY + 4, gridBottomY - H));
+        lyricBandTopY = Math.min(height - lyricBandH - 2, Math.max(c4Rect.centerY + 4, gridBottomY - stepSpacing));
       } else if (lyricZone.kind === 'c4-above-bass' && c4Rect) {
-        lyricBandTopY = Math.max(topHeaderH + 2, Math.min(c4Rect.centerY - lyricBandH - 4, gridTopY - lyricBandH + H));
+        lyricBandTopY = Math.max(topHeaderH + 2, Math.min(c4Rect.centerY - lyricBandH - 4, gridTopY - lyricBandH + stepSpacing));
       }
     }
 
@@ -266,45 +270,49 @@ export class StaffRenderer implements IScoreRenderer {
     ctx.lineTo(LABEL_COL_W + 0.5, height);
     ctx.stroke();
 
-    // 2. Diatonic row backgrounds + high-visibility Tonic track highlight (CHG-001)
+    // 2a. Neutral alternating track backdrop (space bands between staff lines + pickup dimming)
+    if (measureLayouts.length === 0) {
+      ctx.fillStyle = hexWithAlpha(theme.spaceTrackBackground, 0.45);
+      ctx.fillRect(LABEL_COL_W, gridTopY, KEY_COL_W + gridW, totalStaffH);
+    } else {
+      ctx.fillStyle = hexWithAlpha(theme.spaceTrackBackground, 0.45);
+      ctx.fillRect(LABEL_COL_W, gridTopY, KEY_COL_W, totalStaffH);
+      for (const ml of measureLayouts) {
+        ctx.fillStyle = ml.isPickup
+          ? desaturateColor(theme.lineTrackBackground, 0.88, 0.78)
+          : hexWithAlpha(theme.spaceTrackBackground, 0.45);
+        ctx.fillRect(ml.left, gridTopY, ml.width + 0.3, totalStaffH);
+      }
+    }
+
+    // Subtle darker tint on odd-indexed spaces so spaces remain gently legible
+    for (let step = visMaxStep; step >= visMinStep; step--) {
+      if (Math.abs(step) % 2 === 1 && ((Math.floor((step - 1) / 2) % 2) + 2) % 2 === 1) {
+        const r = stepRects.get(step)!;
+        ctx.fillStyle = hexWithAlpha(theme.lineTrackBackground, 0.32);
+        ctx.fillRect(LABEL_COL_W, r.top, KEY_COL_W + gridW, r.height);
+      }
+    }
+
+    // 2b. High-visibility Tonic track highlight spanning exact note track height H (CHG-001 + CHG-009)
     for (let step = visMaxStep; step >= visMinStep; step--) {
       const r = stepRects.get(step)!;
-      const isLineStep = Math.abs(step) % 2 === 0;
       const mod7 = ((step % 7) + 7) % 7;
 
-      // Key-signature column track shading + tonic highlight
+      // Key-signature column tonic band
       if (!payload.isEmpty && mod7 === payload.tonicStepMod7) {
         ctx.fillStyle = hexWithAlpha(theme.tonicHighlightBackground, 0.72);
-      } else {
-        ctx.fillStyle = isLineStep
-          ? hexWithAlpha(theme.lineTrackBackground, 0.55)
-          : hexWithAlpha(theme.spaceTrackBackground, 0.45);
+        ctx.fillRect(LABEL_COL_W, r.top, KEY_COL_W, r.height);
       }
-      ctx.fillRect(LABEL_COL_W, r.top, KEY_COL_W, r.height + 0.3);
 
-      // Measure grid tracks (respecting inline modulation tonic changes & pickup dimming)
-      if (measureLayouts.length === 0) {
-        ctx.fillStyle = isLineStep
-          ? hexWithAlpha(theme.lineTrackBackground, 0.55)
-          : hexWithAlpha(theme.spaceTrackBackground, 0.45);
-        ctx.fillRect(gridLeftX, r.top, gridW, r.height + 0.3);
-      } else {
-        for (const ml of measureLayouts) {
-          if (mod7 === ml.tonicStepMod7) {
-            const tonicBase = ml.isPickup
-              ? desaturateColor(theme.tonicHighlightBackground, 0.65, 0.75)
-              : theme.tonicHighlightBackground;
-            ctx.fillStyle = hexWithAlpha(tonicBase, ml.isPickup ? 0.55 : 0.76);
-            ctx.fillRect(ml.left, r.top, ml.width + 0.3, r.height + 0.3);
-          } else {
-            const baseTrack = isLineStep
-              ? theme.lineTrackBackground
-              : theme.spaceTrackBackground;
-            ctx.fillStyle = ml.isPickup
-              ? desaturateColor(baseTrack, 0.88, 0.78)
-              : hexWithAlpha(baseTrack, 0.52);
-            ctx.fillRect(ml.left, r.top, ml.width + 0.3, r.height + 0.3);
-          }
+      // Measure grid tonic band (follows per-measure inline modulations)
+      for (const ml of measureLayouts) {
+        if (mod7 === ml.tonicStepMod7) {
+          const tonicBase = ml.isPickup
+            ? desaturateColor(theme.tonicHighlightBackground, 0.65, 0.75)
+            : theme.tonicHighlightBackground;
+          ctx.fillStyle = hexWithAlpha(tonicBase, ml.isPickup ? 0.55 : 0.76);
+          ctx.fillRect(ml.left, r.top, ml.width + 0.3, r.height);
         }
       }
     }
@@ -351,7 +359,7 @@ export class StaffRenderer implements IScoreRenderer {
         ctx.stroke();
 
         const symX = ml.left + 3 + (ml.inlineKeyBlockW - 3) / 2;
-        const symFontSize = Math.max(9.5, Math.min(13.5, H * 1.15));
+        const symFontSize = Math.max(9.5, Math.min(13.5, H * 0.78));
         ctx.font = `700 ${symFontSize}px "Segoe UI Symbol", "Noto Music", serif`;
         ctx.fillStyle = theme.keySigSymbolColor;
         ctx.textAlign = 'center';
@@ -456,7 +464,7 @@ export class StaffRenderer implements IScoreRenderer {
     // Single-column full-octave key signature symbols
     if (!payload.isEmpty && payload.keySigSymbols.length > 0) {
       const symX = LABEL_COL_W + KEY_COL_W / 2;
-      const symFontSize = Math.max(9.5, Math.min(13.5, H * 1.15));
+      const symFontSize = Math.max(9.5, Math.min(13.5, H * 0.78));
       ctx.save();
       ctx.font = `700 ${symFontSize}px "Segoe UI Symbol", "Noto Music", serif`;
       ctx.fillStyle = theme.keySigSymbolColor;
@@ -550,7 +558,7 @@ export class StaffRenderer implements IScoreRenderer {
           if (slice.accidental !== 'none' && !slice.isGhost && !slice.isRap && !slice.tiedFromPrev) {
             const sym = accidentalKindToSymbol(slice.accidental);
             if (sym) {
-              const accFontSize = Math.max(10, Math.min(14, H * 1.15));
+              const accFontSize = Math.max(10, Math.min(14, H * 0.8));
               ctx.save();
               ctx.font = `700 ${accFontSize}px "Segoe UI Symbol", "Noto Music", serif`;
               const symW = ctx.measureText(sym).width;

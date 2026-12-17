@@ -17,7 +17,6 @@ interface SynthCache {
   noiseBuffer: AudioBuffer;
   clarinetWave: PeriodicWave;
   fluteWave: PeriodicWave;
-  diziWave: PeriodicWave;
   pianoWave: PeriodicWave;
 }
 
@@ -50,8 +49,6 @@ function getCache(ctx: AudioContext): SynthCache {
     clarinetWave: buildWaveFromHarmonics(ctx, [1.0, 0.08, 0.55, 0.05, 0.28, 0.03, 0.13, 0.02, 0.06]),
     // Flute: pure warm fundamental with soft 2nd/3rd harmonics
     fluteWave: buildWaveFromHarmonics(ctx, [1.0, 0.34, 0.11, 0.035, 0.012]),
-    // Chinese Dizi: bright reedy bamboo membrane harmonic profile
-    diziWave: buildWaveFromHarmonics(ctx, [1.0, 0.52, 0.38, 0.25, 0.18, 0.12, 0.07, 0.04]),
     // Piano: rich harmonic string spectrum
     pianoWave: buildWaveFromHarmonics(ctx, [1.0, 0.62, 0.38, 0.26, 0.18, 0.12, 0.08, 0.05, 0.03]),
   };
@@ -265,56 +262,6 @@ function scheduleFlute(
       activeList
     );
   }
-}
-
-function scheduleDizi(
-  ctx: AudioContext,
-  dest: AudioNode,
-  cache: SynthCache,
-  t0: number,
-  durSec: number,
-  freqHz: number,
-  activeList: AudioScheduledSourceNode[]
-): void {
-  const osc = ctx.createOscillator();
-  osc.setPeriodicWave(cache.diziWave);
-  osc.frequency.setValueAtTime(freqHz, t0);
-
-  attachDelayedVibrato(ctx, osc.frequency, freqHz, t0, durSec, 0.14, 5.8, 0.0038, activeList);
-
-  // Bamboo membrane (dimo) resonant buzz formant around 2.6 kHz
-  const dimoPeak = ctx.createBiquadFilter();
-  dimoPeak.type = 'peaking';
-  dimoPeak.frequency.setValueAtTime(2600, t0);
-  dimoPeak.Q.setValueAtTime(2.5, t0);
-  dimoPeak.gain.setValueAtTime(6.5, t0);
-
-  const lpf = ctx.createBiquadFilter();
-  lpf.type = 'lowpass';
-  lpf.frequency.setValueAtTime(6200, t0);
-
-  const g = ctx.createGain();
-  const atk = Math.min(0.03, durSec * 0.35);
-  const rel = Math.min(0.035, durSec * 0.3);
-  const fadeStart = Math.max(t0 + atk + 0.005, t0 + durSec - rel);
-
-  g.gain.setValueAtTime(0.0001, t0);
-  g.gain.linearRampToValueAtTime(0.76, t0 + atk);
-  g.gain.exponentialRampToValueAtTime(0.68, Math.min(fadeStart, t0 + atk + 0.05));
-  g.gain.setValueAtTime(0.68, fadeStart);
-  g.gain.linearRampToValueAtTime(0.0001, t0 + durSec);
-
-  osc.connect(dimoPeak);
-  dimoPeak.connect(lpf);
-  lpf.connect(g);
-  g.connect(dest);
-
-  osc.start(t0);
-  osc.stop(t0 + durSec + 0.02);
-  trackNode(osc, activeList);
-
-  // Pronounced bamboo breath attack
-  scheduleNoiseBurst(ctx, dest, cache, t0, 0.032, 'bandpass', 2400, 1.8, 0.14, activeList);
 }
 
 function schedulePiano(
@@ -689,9 +636,6 @@ export function scheduleSynthesizedGuideTone(
       break;
     case 'flute':
       scheduleFlute(ctx, dest, cache, t0, safeDur, freqHz, activeList);
-      break;
-    case 'dizi':
-      scheduleDizi(ctx, dest, cache, t0, safeDur, freqHz, activeList);
       break;
     case 'piano':
       schedulePiano(ctx, dest, cache, t0, safeDur, freqHz, activeList);

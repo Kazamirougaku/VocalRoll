@@ -12,7 +12,6 @@ export type GuideInstrumentId =
   | 'clarinet'
   | 'sine'
   | 'flute'
-  | 'dizi'
   | 'piano'
   | 'marimba'
   | 'musicBox'
@@ -26,7 +25,6 @@ export const GUIDE_INSTRUMENT_OPTIONS: ReadonlyArray<{
   { id: 'clarinet', label: '豎笛 (預設)' },
   { id: 'sine', label: '正弦波' },
   { id: 'flute', label: '長笛' },
-  { id: 'dizi', label: '中國笛' },
   { id: 'piano', label: '鋼琴' },
   { id: 'marimba', label: 'Marimba (長音滾奏)' },
   { id: 'musicBox', label: '音樂盒' },

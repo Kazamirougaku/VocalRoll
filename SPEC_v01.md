@@ -141,7 +141,7 @@ singing-studio/
 
 ### 3.1 模式 A：古典五線譜 + Bar 音符（`staffRenderer.ts`）
 
-#### A. 固定音符高度與五線譜幾何
+#### A. 固定音符高度與五線譜幾何 `[已變更，詳見 CHG-009：兩線之間改為 1 個音符高 H，1 StaffStep = H / 2]`
 - **核心幾何公式**：
   - 設單一音符長條高度為 **`H`**（所有音符高度完全固定一致）。
   - 每個自然音階步距（`1 StaffStep`，線 → 間 或 間 → 線）垂直間距嚴格等於 **`H`**。
@@ -346,7 +346,7 @@ singing-studio/
 - `SignalsmithStretch` 僅套用 `semitoneShift`（不套用 `octaveShift`）；`setUpdateInterval(0.02)` 供 `requestAnimationFrame` 內插 60fps 平滑時鐘。
 - 暫停中調 `±半音` 不誤觸發播放；播放中調 `±半音` 即時依當前時間重新排程。
 
-### 6.2 Lookahead 提示音與 `[rap]` 響板 `[已變更，詳見 CHG-003、CHG-004]`
+### 6.2 Lookahead 提示音與 `[rap]` 響板 `[已變更，詳見 CHG-003、CHG-004、CHG-008]`
 - 每 `25ms` 預排未來 `100ms` 內事件：
   - 一般音符：`OscillatorNode('sine')` 設為當前音律 `freqHz`，包絡：`0.0001` →(15ms linear)`1.15` →(40ms exp)`1.0` → 結尾前 15ms linear 淡出至 `0.0001`。
   - `[rap]` 音符：`OscillatorNode('triangle')` 頻率 1ms 內 `1250Hz → 880Hz`，增益 35ms 內 `0.9 → 0.0001`。
