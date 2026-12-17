@@ -105,22 +105,26 @@ export function KeyControlHeader() {
           </select>
         )}
 
-        <div className="segmented" role="group" aria-label="音高標記格式">
-          <button
-            type="button"
-            className={state.lineLabelMode === 'english' ? 'is-selected' : ''}
-            onClick={() => studioStore.setLineLabelMode('english')}
-          >
+        <button
+          type="button"
+          className="segmented segmented-toggle"
+          role="switch"
+          aria-checked={state.lineLabelMode === 'jianpu'}
+          aria-label="切換音高標記格式（英文 C4 / 簡譜 1）"
+          title="點擊任意處切換英文 / 簡譜顯示"
+          onClick={() =>
+            studioStore.setLineLabelMode(
+              state.lineLabelMode === 'english' ? 'jianpu' : 'english'
+            )
+          }
+        >
+          <span className={state.lineLabelMode === 'english' ? 'is-selected' : ''}>
             英文 C4
-          </button>
-          <button
-            type="button"
-            className={state.lineLabelMode === 'jianpu' ? 'is-selected' : ''}
-            onClick={() => studioStore.setLineLabelMode('jianpu')}
-          >
+          </span>
+          <span className={state.lineLabelMode === 'jianpu' ? 'is-selected' : ''}>
             簡譜 1
-          </button>
-        </div>
+          </span>
+        </button>
 
         <div className="segmented" role="group" aria-label="視圖模式">
           <button

@@ -12,6 +12,7 @@ import {
   type IScoreRenderer,
   computeMeasureLayouts,
   desaturateColor,
+  drawJianpuPitchText,
   drawMeasureHeaderBar,
   drawRoundedRect,
   drawUnifiedLyricBand,
@@ -213,17 +214,26 @@ export class StaffRenderer implements IScoreRenderer {
 
     const staffAreaH = Math.max(48, staffAreaBottom - staffAreaTop);
     const baseVisibleSteps = Math.max(1, baseMaxStep - baseMinStep + 1);
+    const songRequiredSteps = payload.isEmpty
+      ? 9
+      : Math.max(1, payload.songMaxStep - payload.songMinStep + 3);
 
-    // Core geometry formula (CHG-009):
-    // Distance between two adjacent staff lines = H (1 note height)
-    // => 1 StaffStep (line -> space or space -> line) = stepSpacing = H / 2
-    const stepSpacing = Math.max(4.5, Math.min(10.5, staffAreaH / (baseVisibleSteps + 1)));
+    // Core geometry formula (CHG-009 + CHG-012 + CHG-013):
+    // Distance between two adjacent staff lines = H (1 note height), 1 StaffStep = H / 2.
+    // Scaled up by 5/4 (1.25x) and snapped to exact integer pixels so staff lines,
+    // square noteheads, and 2/3-alpha tails align flush to the exact pixel!
+    const rawStepSpacing = Math.min(
+      13.125, // 10.5 * 5/4 => H up to ~26px
+      (staffAreaH / (baseVisibleSteps + 1)) * 1.25,
+      staffAreaH / (songRequiredSteps + 1)
+    );
+    const stepSpacing = Math.max(5, Math.round(rawStepSpacing));
     const H = stepSpacing * 2;
 
-    // Anchor song's natural center to the vertical midpoint of staffArea,
+    // Anchor song's natural center to an integer pixel midpoint of staffArea,
     // then expand visMaxStep / visMinStep to fill all remaining vertical space (CHG-010).
-    const baseMidStep = (baseMinStep + baseMaxStep) / 2;
-    const areaMidY = staffAreaTop + staffAreaH / 2;
+    const baseMidStep = Math.round((baseMinStep + baseMaxStep) / 2);
+    const areaMidY = Math.round(staffAreaTop + staffAreaH / 2);
     const stepToCenterY = (step: number) => areaMidY - (step - baseMidStep) * stepSpacing;
 
     let visMaxStep = baseMaxStep;
@@ -235,19 +245,19 @@ export class StaffRenderer implements IScoreRenderer {
       visMinStep -= 1;
     }
 
-    const gridTopY = Math.max(staffAreaTop, stepToCenterY(visMaxStep) - stepSpacing);
-    const gridBottomY = Math.min(staffAreaBottom, stepToCenterY(visMinStep) + stepSpacing);
+    const gridTopY = Math.max(Math.floor(staffAreaTop), stepToCenterY(visMaxStep) - stepSpacing);
+    const gridBottomY = Math.min(Math.ceil(staffAreaBottom), stepToCenterY(visMinStep) + stepSpacing);
     const totalStaffH = Math.max(1, gridBottomY - gridTopY);
 
-    // Build exact step -> Y geometry map:
-    // Each step's band [top..bottom] has exact note height H centered at centerY,
-    // so space notes (e.g. D4) exactly fill C4..E4, and line notes (e.g. E4) span ±H/2 around E4.
+    // Build exact step -> Y geometry map aligned to the 0.5px staff-line centerline system:
+    // Staff lines sit at centerY (integer + 0.5), so space notes (e.g. D4) span [E4_line .. C4_line]
+    // and line notes (e.g. E4) center symmetrically on E4_line to sub-pixel precision (CHG-013).
     const stepRects = new Map<number, PitchBandRect>();
     for (let step = visMaxStep; step >= visMinStep; step--) {
-      const centerY = stepToCenterY(step);
+      const centerY = stepToCenterY(step) + 0.5;
       stepRects.set(step, {
-        top: centerY - H / 2,
-        bottom: centerY + H / 2,
+        top: centerY - stepSpacing,
+        bottom: centerY + stepSpacing,
         height: H,
         centerY,
       });
@@ -409,7 +419,7 @@ export class StaffRenderer implements IScoreRenderer {
       if (Math.abs(step) % 2 !== 0) continue;
       const r = stepRects.get(step);
       if (!r) continue;
-      const y = Math.round(r.centerY) + 0.5;
+      const y = r.centerY;
 
       if (TREBLE_LINE_SET.has(step) || BASS_LINE_SET.has(step)) {
         ctx.save();
@@ -521,13 +531,16 @@ export class StaffRenderer implements IScoreRenderer {
     // 6. Bar numbers & tempo markers
     drawMeasureHeaderBar(ctx, measureLayouts, 2, theme);
 
-    // 7. Notes (bordered square head + 2/3-alpha borderless tail, CHG-011), Accidentals, Ties
+    // 7. Notes: flush-aligned square head (inset border + centered pitch label) + 2/3-alpha borderless tail
+    // (CHG-011, CHG-013, CHG-014)
     if (!payload.isEmpty && !payload.maskHidePitch) {
-      const barH = Math.max(4, H - 1); // [centerY - H/2 + 0.5, centerY + H/2 - 0.5]
-      const headRadius = Math.min(2.5, barH / 4);
-      const tailRadius = Math.min(3.5, barH / 3);
+      const barH = H; // Exact full height H: top = r.top, bottom = r.bottom (flush to staff lines!)
+      const headRadius = Math.min(2.5, barH / 5);
+      const tailRadius = Math.min(3.5, barH / 4);
+      const strokeW = 1.4;
+      const strokeInset = strokeW / 2;
 
-      // 7a. Note Heads, Duration Tails, Accidentals & Ties
+      // 7a. Note Heads, Duration Tails, Pitch Labels, Accidentals & Ties
       for (const ml of measureLayouts) {
         for (const slice of ml.slices) {
           const r = stepRects.get(slice.staffStep);
@@ -536,7 +549,7 @@ export class StaffRenderer implements IScoreRenderer {
           const nx1 = tickToMeasureX(slice.startTick, ml);
           const nx2 = Math.max(nx1 + 4, tickToMeasureX(slice.endTick, ml));
           const nw = Math.max(4, nx2 - nx1);
-          const ny = r.centerY - barH / 2;
+          const ny = r.top;
 
           const fillColor = getNoteBaseFill(slice, theme);
           const borderColor = getNoteBorderColor(slice, theme);
@@ -549,16 +562,16 @@ export class StaffRenderer implements IScoreRenderer {
             ctx.fillStyle = fillColor;
             ctx.fill();
           } else {
-            // Bordered square head (compressed to nw when tight) + 2/3 opacity borderless tail (CHG-011)
+            // Bordered square head (compressed to nw when tight) + 2/3 opacity borderless tail
             const headW = Math.min(barH, nw);
             const tailW = nw - headW;
 
             if (tailW > 0.5) {
               ctx.save();
               ctx.globalAlpha = 2 / 3;
-              // Slight 1px left overlap under head square avoids subpixel hairline gap
-              const tx = nx1 + headW - 1;
-              const tw = tailW + 1;
+              // Start right at headW edge with tiny 0.5px tuck to avoid subpixel gap; exact same ny & barH!
+              const tx = nx1 + headW - 0.5;
+              const tw = tailW + 0.5;
               const tr = Math.min(tailRadius, tw / 2, barH / 2);
               ctx.beginPath();
               ctx.moveTo(tx, ny);
@@ -573,17 +586,50 @@ export class StaffRenderer implements IScoreRenderer {
               ctx.restore();
             }
 
-            // Bordered square note head
-            drawRoundedRect(ctx, nx1, ny, headW, barH, Math.min(headRadius, headW / 4));
+            // Square note head fill (flush to ny .. ny + barH)
+            const hr = Math.min(headRadius, headW / 4);
+            drawRoundedRect(ctx, nx1, ny, headW, barH, hr);
             ctx.fillStyle = fillColor;
             ctx.fill();
 
-            ctx.strokeStyle = borderColor;
-            ctx.lineWidth = slice.isRap ? 1.2 : 1.25;
-            if (slice.isRap) {
-              ctx.setLineDash([3, 2]);
+            // Inset border so outer stroke edge lands strictly on ny & ny + barH (zero height mismatch!)
+            if (headW > strokeW + 1 && barH > strokeW + 1) {
+              drawRoundedRect(
+                ctx,
+                nx1 + strokeInset,
+                ny + strokeInset,
+                headW - strokeW,
+                barH - strokeW,
+                Math.max(0.5, hr - strokeInset * 0.5)
+              );
+              ctx.strokeStyle = borderColor;
+              ctx.lineWidth = slice.isRap ? 1.2 : strokeW;
+              if (slice.isRap) {
+                ctx.setLineDash([3, 2]);
+              }
+              ctx.stroke();
             }
-            ctx.stroke();
+
+            // Centered pitch label inside square note head (English or Jianpu, CHG-014)
+            if (!slice.isGhost && headW >= 11 && barH >= 11) {
+              const labelColor = slice.isRap ? theme.textPrimary : '#0B1320';
+              const centerX = nx1 + headW / 2;
+              const centerY = r.centerY + 0.5;
+
+              if (payload.lineLabelMode === 'jianpu' && !slice.isRap) {
+                const jpFont = Math.max(8, Math.min(11.5, Math.min(headW, barH) * 0.46));
+                drawJianpuPitchText(ctx, centerX, centerY, slice.noteName, labelColor, jpFont, 'center');
+              } else {
+                const textLen = slice.noteName.length;
+                const widthScale = textLen >= 3 ? 0.36 : 0.44;
+                const engFont = Math.max(7.5, Math.min(11, Math.min(headW * widthScale, barH * 0.46)));
+                ctx.font = `700 ${engFont}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+                ctx.fillStyle = labelColor;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(slice.noteName, centerX, centerY, Math.max(6, headW - 3));
+              }
+            }
           }
           ctx.restore();
 
