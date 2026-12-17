@@ -184,15 +184,10 @@ export function buildTrackRenderPayload(
   const phraseStartTick = phrase.startTick;
   const phraseEndTick = Math.max(phraseStartTick + 1, phrase.endTick);
 
-  // Determine visible staff step bounds for generating full-octave key signatures
-  const staffMinStep = Math.min(
-    songRange.songMinStep,
-    songRange.showBass ? -10 : songRange.showTreble ? 2 : 0
-  ) - 2;
-  const staffMaxStep = Math.max(
-    songRange.songMaxStep,
-    songRange.showTreble ? 10 : songRange.showBass ? -2 : 0
-  ) + 2;
+  // Determine generous diatonic step span for full-octave key signature symbols
+  // covering any dynamically cropped StaffRenderer viewport (CHG-002)
+  const staffMinStep = Math.min(songRange.songMinStep - 6, -12);
+  const staffMaxStep = Math.max(songRange.songMaxStep + 6, 12);
 
   const phraseOrigKey = getKeyAtTick(
     project.keySignatureMap,
@@ -214,7 +209,10 @@ export function buildTrackRenderPayload(
   }
 
   const allNotes = collectAllNotes(project);
-  const rapVisualStep = getRapVisualStep(songRange.showTreble, songRange.showBass);
+  // Center [rap] notes inside the song's dynamically cropped vertical range (CHG-002)
+  const rapVisualStep = songRange.hasPitchedNotes
+    ? Math.round((songRange.songMinStep + songRange.songMaxStep) / 2)
+    : getRapVisualStep(songRange.showTreble, songRange.showBass);
   const rapVisualMidi = Math.round((songRange.songMinMidi + songRange.songMaxMidi) / 2);
 
   const renderMeasures: RenderMeasureInput[] = [];

@@ -88,8 +88,40 @@ export function KeyControlHeader() {
         </div>
       </div>
 
-      {/* 2. View Mode & Staff Display Preferences (Right-aligned) */}
+      {/* 2. View Mode & Display Preferences (Right-aligned: Lyrics -> English/Jianpu -> Staff/MIDI Editor, CHG-005/006) */}
       <div className="header-group">
+        {state.viewMode === 'staff' && (
+          <select
+            className="studio-select"
+            aria-label="五線譜歌詞位置"
+            value={state.staffLyricPlacement}
+            onChange={(e) =>
+              studioStore.setStaffLyricPlacement(e.target.value as StaffLyricPlacement)
+            }
+          >
+            <option value="bottom">歌詞：集中底部</option>
+            <option value="top">歌詞：集中頂部</option>
+            <option value="smart">歌詞：智慧音域外(實驗)</option>
+          </select>
+        )}
+
+        <div className="segmented" role="group" aria-label="音高標記格式">
+          <button
+            type="button"
+            className={state.lineLabelMode === 'english' ? 'is-selected' : ''}
+            onClick={() => studioStore.setLineLabelMode('english')}
+          >
+            英文 C4
+          </button>
+          <button
+            type="button"
+            className={state.lineLabelMode === 'jianpu' ? 'is-selected' : ''}
+            onClick={() => studioStore.setLineLabelMode('jianpu')}
+          >
+            簡譜 1
+          </button>
+        </div>
+
         <div className="segmented" role="group" aria-label="視圖模式">
           <button
             type="button"
@@ -106,40 +138,6 @@ export function KeyControlHeader() {
             MIDI 編輯器
           </button>
         </div>
-
-        {state.viewMode === 'staff' && (
-          <>
-            <div className="segmented" role="group" aria-label="線音高標記">
-              <button
-                type="button"
-                className={state.lineLabelMode === 'english' ? 'is-selected' : ''}
-                onClick={() => studioStore.setLineLabelMode('english')}
-              >
-                英文 C4
-              </button>
-              <button
-                type="button"
-                className={state.lineLabelMode === 'jianpu' ? 'is-selected' : ''}
-                onClick={() => studioStore.setLineLabelMode('jianpu')}
-              >
-                簡譜 1
-              </button>
-            </div>
-
-            <select
-              className="studio-select"
-              aria-label="五線譜歌詞位置"
-              value={state.staffLyricPlacement}
-              onChange={(e) =>
-                studioStore.setStaffLyricPlacement(e.target.value as StaffLyricPlacement)
-              }
-            >
-              <option value="bottom">歌詞：集中底部</option>
-              <option value="top">歌詞：集中頂部</option>
-              <option value="smart">歌詞：智慧音域外(實驗)</option>
-            </select>
-          </>
-        )}
       </div>
     </header>
   );

@@ -7,6 +7,7 @@ import type {
 } from '../types/song';
 import type { OverlaySyncState } from '../types/render';
 import type {
+  GuideInstrumentId,
   LineLabelMode,
   LoopMode,
   MixerState,
@@ -93,6 +94,7 @@ function createInitialState(): StudioState {
       playbackVolume: 0.85,
       playbackMuted: false,
     },
+    guideInstrument: 'clarinet',
     micEnabled: false,
     micTelemetry: {
       rmsDb: -80,
@@ -689,6 +691,12 @@ class StudioStore {
     const nextMixer = { ...this.state.mixer, ...patch };
     this.setState({ mixer: nextMixer });
     audioEngine.setMixerState(nextMixer);
+  }
+
+  setGuideInstrument(instrument: GuideInstrumentId): void {
+    if (this.state.guideInstrument === instrument) return;
+    this.setState({ guideInstrument: instrument });
+    audioEngine.setGuideInstrument(instrument);
   }
 
   async toggleMic(): Promise<void> {

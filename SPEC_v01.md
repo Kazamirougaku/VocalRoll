@@ -93,7 +93,7 @@ singing-studio/
 - **左側主工作區（`flex: 1; min-width: 0; height: 100vh;`）**：
   - **Top Bar**：高度 `clamp(56px, 7.45vh, 70px)`。
   - **雙行軌道區（`DualTrackStage`）**：`flex: 1; min-height: 0; gap: 10px; padding: 6px 10px;`，`Track A` 與 `Track B` 垂直等高平分剩餘空間。
-  - **Bottom Bar**：高度 `clamp(56px, 7.45vh, 70px)`。
+  - **Bottom Bar**：高度 `clamp(56px, 7.45vh, 70px)`。`[已變更，詳見 CHG-007：縮減至 clamp(37px, 5vh, 47px)]`
 - **右側控制面板（`width: 320px; flex-shrink: 0; height: 100vh; overflow-y: auto; padding: 10px; gap: 10px;`）**。
 
 ### 2.2 Top Bar 控制項（由左至右）
@@ -103,7 +103,7 @@ singing-studio/
    - `[-8度]` / `[+8度]`（範圍 `[-2, +2]`；不為 `0` 時顯示 `8度: ±N`；僅影響譜面與提示音，不動伴奏）
    - `移調：±N` ＋ `[-半音]` / `[+半音]`（範圍 `[-24, +24]`；同步更新譜面調性、提示音與 `SignalsmithStretch` 伴奏音高）
    - `=> 當前真正調性：<Key>`
-2. **譜面顯示切換群組（靠右對齊）**：
+2. **譜面顯示切換群組（靠右對齊）** `[已變更，詳見 CHG-005、CHG-006：順序調整為 歌詞 → [英文 C4 | 簡譜 1] → [五線譜 | MIDI 編輯器]，且英文/簡譜同步套用至 MIDI 編輯器]`：
    - **視圖模式切換**：`[五線譜 | MIDI 編輯器]`（`viewMode: 'staff' | 'pianoRoll'`）
    - **僅於「五線譜模式」顯示之快捷選項**：
      - 線音高標記切換：`[英文 C4 | 簡譜 1]`（`lineLabelMode: 'english' | 'jianpu'`）
@@ -124,7 +124,7 @@ singing-studio/
   1. **佈景主題**：下拉切換 6 套主題（`midnight` 深夜預設 / `spring` 春 / `summer` 夏 / `autumn` 秋 / `winter` 冬 / `rainbow` 彩虹）。
   2. **檔案載入**：多檔拖曳與點擊區（`.mid/.midi/.txt/.json/.mp3/.wav/.flac/.m4a/.ogg`）、三行狀態（樂譜 / 歌詞 / 伴奏）、標頭右側 `[匯出 JSON]` 鈕。
   3. **播放控制與跳轉**：`Loop` 三態鈕（關閉 / 單句 / 全曲）、播放/暫停、停止歸零、進度條與 `MM:SS.d`、跳至小節（支援 Enter）、`[◀] [樂句下拉選單] [▶]`。
-  4. **三軌獨立混音**：伴奏音樂（預設 `0.85`）、提示音（預設 `0.65`）、錄音回放（預設 `0.85`），各自具備滑桿與靜音鈕；麥克風永不直出喇叭。
+  4. **三軌獨立混音**：伴奏音樂（預設 `0.85`）、提示音（預設 `0.65`）、錄音回放（預設 `0.85`），各自具備滑桿與靜音鈕；麥克風永不直出喇叭。`[已變更，詳見 CHG-003：新增提示音 8 種合成樂器音色選單，預設豎笛]`
   5. **音律切換**：`十二平均律` / `純律` / `中庸全音`，標頭右側即時顯示 `1:1 = {Hz} Hz`。
   6. **記憶遮罩**：`隱藏拼音`、`隱藏歌詞`、`隱藏音高`（三組獨立開關）。
   7. **麥克風與調音誤差**：開關麥克風、`-60 ~ 0 dBFS` RMS 條 ＋ `CLIP` 紅燈（`>= 0.988`，1.5s Peak Hold）、`±50 cents` 指針表（中央 `±20c` 綠色安全帶）、目標/實測/誤差讀數（`[rap]` 顯示 `RAP 模式`）。
@@ -150,7 +150,7 @@ singing-studio/
 - **動態縮放**：
   - 依可用譜面高度 `staffAreaH` 與可視總步數 `totalVisibleSteps` 計算：`H = clamp(staffAreaH / totalVisibleSteps, 6.0, 18.0)`（基準目標約 `10px ~ 14px`，超出螢幕時自動等比縮小確保不溢位）。
 
-#### B. 五線繪製、C4 虛線與加線規則
+#### B. 五線繪製、C4 虛線與加線規則 `[已變更，詳見 CHG-001、CHG-002]`
 - **譜表顯示範圍決定**（以 `C4 = 0` 為基準）：
   - 若全曲無非 Rap 音符：預設僅顯示高音譜表 `E4(2) .. F5(10)`。
   - **高音譜表（Treble）**：只要 `songMaxStep >= 1 (D4)` 即顯示 5 條實線：`E4(2), G4(4), B4(6), D5(8), F5(10)`。
@@ -346,7 +346,7 @@ singing-studio/
 - `SignalsmithStretch` 僅套用 `semitoneShift`（不套用 `octaveShift`）；`setUpdateInterval(0.02)` 供 `requestAnimationFrame` 內插 60fps 平滑時鐘。
 - 暫停中調 `±半音` 不誤觸發播放；播放中調 `±半音` 即時依當前時間重新排程。
 
-### 6.2 Lookahead 提示音與 `[rap]` 響板
+### 6.2 Lookahead 提示音與 `[rap]` 響板 `[已變更，詳見 CHG-003、CHG-004]`
 - 每 `25ms` 預排未來 `100ms` 內事件：
   - 一般音符：`OscillatorNode('sine')` 設為當前音律 `freqHz`，包絡：`0.0001` →(15ms linear)`1.15` →(40ms exp)`1.0` → 結尾前 15ms linear 淡出至 `0.0001`。
   - `[rap]` 音符：`OscillatorNode('triangle')` 頻率 1ms 內 `1250Hz → 880Hz`，增益 35ms 內 `0.9 → 0.0001`。

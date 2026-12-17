@@ -10,6 +10,7 @@ import {
   type IScoreRenderer,
   computeMeasureLayouts,
   desaturateColor,
+  drawJianpuPitchText,
   drawMeasureHeaderBar,
   drawRoundedRect,
   drawUnifiedLyricBand,
@@ -99,9 +100,9 @@ export class PianoRollRenderer implements IScoreRenderer {
           ctx.fillStyle = rowColor;
           ctx.fillRect(ml.left, r.top, ml.width + 0.3, r.height + 0.3);
 
-          // Tonic highlight tint
+          // Tonic highlight tint (consistent high-visibility tonic anchor, CHG-001)
           if (pc === ml.tonicPitchClass) {
-            ctx.fillStyle = hexWithAlpha(theme.tonicHighlightBackground, ml.isPickup ? 0.18 : 0.30);
+            ctx.fillStyle = hexWithAlpha(theme.tonicHighlightBackground, ml.isPickup ? 0.38 : 0.62);
             ctx.fillRect(ml.left, r.top, ml.width + 0.3, r.height + 0.3);
           }
         }
@@ -176,41 +177,71 @@ export class PianoRollRenderer implements IScoreRenderer {
         ctx.fillRect(keyX, r.top + 1, Math.max(4, keyW * 0.65), Math.max(1, r.height - 2));
       }
 
-      // Octave label on every C key
+      // Octave label on every C key (supports both English C4 and Jianpu 1 with octave dots, CHG-006)
       if (isC) {
         const oct = Math.floor(midi / 12) - 1;
-        ctx.save();
-        ctx.font = `700 ${keyFontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-        ctx.fillStyle = '#0F172A';
-        ctx.textAlign = 'right';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(`C${oct}`, PIANO_KEY_W - 4, r.centerY + 0.5);
-        ctx.restore();
+        const cName = `C${oct}`;
+        if (payload.lineLabelMode === 'jianpu') {
+          drawJianpuPitchText(
+            ctx,
+            PIANO_KEY_W - 6,
+            r.centerY + 0.5,
+            cName,
+            '#0F172A',
+            Math.max(7.5, Math.min(9.5, keyFontSize)),
+            'right'
+          );
+        } else {
+          ctx.save();
+          ctx.font = `700 ${keyFontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+          ctx.fillStyle = '#0F172A';
+          ctx.textAlign = 'right';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(cName, PIANO_KEY_W - 4, r.centerY + 0.5);
+          ctx.restore();
+        }
       }
     }
 
-    // 4. Vocal Range Indicator bar (leftmost 4px) + extreme pitch badges (SPEC Section 3.2.B)
+    // 4. Vocal Range Indicator bar (leftmost 4px) + extreme pitch badges (SPEC 3.2.B + CHG-006)
     const highRect = midiRects.get(Math.min(maxMidi, payload.songMaxMidi));
     const lowRect = midiRects.get(Math.max(minMidi, payload.songMinMidi));
     if (highRect && lowRect) {
       ctx.fillStyle = theme.accentColor;
       ctx.fillRect(0, highRect.top, RANGE_BAR_W, Math.max(2, lowRect.bottom - highRect.top));
 
-      // Extreme note labels (e.g. G5 / E3) when non-empty
+      // Extreme note labels (e.g. G5 / E3 or Jianpu equivalent) when non-empty
       if (!payload.isEmpty) {
         ctx.save();
-        ctx.font = '700 8.5px ui-monospace, SFMono-Regular, Menlo, monospace';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-
         const drawRangeTag = (midi: number, y: number) => {
           const name = midiNumberToSimpleName(midi);
-          const tw = ctx.measureText(name).width + 4;
+          const tagFontSize = 8.5;
+          ctx.font = `700 ${tagFontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+          const tw =
+            payload.lineLabelMode === 'jianpu'
+              ? Math.max(16, ctx.measureText(name).width + 2)
+              : ctx.measureText(name).width + 4;
+          const tagH = payload.lineLabelMode === 'jianpu' ? 14 : 11;
           ctx.fillStyle = hexWithAlpha(theme.outerBackground, 0.88);
-          drawRoundedRect(ctx, RANGE_BAR_W + 1, y - 5.5, tw, 11, 2);
+          drawRoundedRect(ctx, RANGE_BAR_W + 1, y - tagH / 2, tw, tagH, 2);
           ctx.fill();
-          ctx.fillStyle = theme.accentColor;
-          ctx.fillText(name, RANGE_BAR_W + 3, y + 0.5);
+
+          if (payload.lineLabelMode === 'jianpu') {
+            drawJianpuPitchText(
+              ctx,
+              RANGE_BAR_W + 1 + tw / 2,
+              y + 0.5,
+              name,
+              theme.accentColor,
+              tagFontSize,
+              'center'
+            );
+          } else {
+            ctx.fillStyle = theme.accentColor;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(name, RANGE_BAR_W + 3, y + 0.5);
+          }
         };
 
         drawRangeTag(payload.songMaxMidi, highRect.centerY);
@@ -260,14 +291,27 @@ export class PianoRollRenderer implements IScoreRenderer {
           }
           ctx.stroke();
 
-          // Print note name inside wide bars (> 26px) (SPEC Section 3.2.D)
+          // Print note name inside wide bars (> 26px) in English or Jianpu format (SPEC 3.2.D + CHG-006)
           if (nw > 26 && noteBarH >= 9 && !slice.isGhost && !slice.tiedFromPrev) {
-            const fontSize = Math.max(8.5, Math.min(11, noteBarH * 0.72));
-            ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-            ctx.fillStyle = slice.isRap ? theme.textPrimary : '#0B1320';
-            ctx.textAlign = 'left';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(slice.noteName, nx1 + 4, r.centerY + 0.5, nw - 6);
+            const fontSize = Math.max(8, Math.min(10.5, noteBarH * 0.68));
+            const labelColor = slice.isRap ? theme.textPrimary : '#0B1320';
+            if (payload.lineLabelMode === 'jianpu' && !slice.isRap) {
+              drawJianpuPitchText(
+                ctx,
+                nx1 + 4,
+                r.centerY + 0.5,
+                slice.noteName,
+                labelColor,
+                fontSize,
+                'left'
+              );
+            } else {
+              ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+              ctx.fillStyle = labelColor;
+              ctx.textAlign = 'left';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(slice.noteName, nx1 + 4, r.centerY + 0.5, nw - 6);
+            }
           }
           ctx.restore();
 

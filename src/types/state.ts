@@ -8,6 +8,32 @@ export type LoopMode = 'off' | 'singlePhrase' | 'allSong';
 export type TemperamentType = 'equal' | 'just' | 'meantone';
 export type RowId = 'A' | 'B';
 
+export type GuideInstrumentId =
+  | 'clarinet'
+  | 'sine'
+  | 'flute'
+  | 'dizi'
+  | 'piano'
+  | 'marimba'
+  | 'musicBox'
+  | 'violin'
+  | 'bass';
+
+export const GUIDE_INSTRUMENT_OPTIONS: ReadonlyArray<{
+  id: GuideInstrumentId;
+  label: string;
+}> = [
+  { id: 'clarinet', label: '豎笛 (預設)' },
+  { id: 'sine', label: '正弦波' },
+  { id: 'flute', label: '長笛' },
+  { id: 'dizi', label: '中國笛' },
+  { id: 'piano', label: '鋼琴' },
+  { id: 'marimba', label: 'Marimba (長音滾奏)' },
+  { id: 'musicBox', label: '音樂盒' },
+  { id: 'violin', label: '小提琴 (拉弦)' },
+  { id: 'bass', label: 'Bass (大提琴彈撥)' },
+];
+
 export interface MixerState {
   accompanimentVolume: number;
   accompanimentMuted: boolean;
@@ -103,6 +129,7 @@ export interface StudioState {
 
   // Audio mixer, mic & recording
   mixer: MixerState;
+  guideInstrument: GuideInstrumentId;
   micEnabled: boolean;
   micTelemetry: MicTelemetry;
   recording: RecordingState;

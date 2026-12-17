@@ -100,15 +100,21 @@ export function desaturateColor(
   return `rgb(${Math.round(outR * 255)}, ${Math.round(outG * 255)}, ${Math.round(outB * 255)})`;
 }
 
-export function hexWithAlpha(hex: string, alpha: number): string {
-  const trimmed = hex.trim();
-  if (!trimmed.startsWith('#')) return trimmed;
-  const raw = trimmed.slice(1);
-  if (raw.length === 6) {
-    const r = parseInt(raw.slice(0, 2), 16);
-    const g = parseInt(raw.slice(2, 4), 16);
-    const b = parseInt(raw.slice(4, 6), 16);
-    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+export function hexWithAlpha(color: string, alpha: number): string {
+  const trimmed = color.trim();
+  if (trimmed.startsWith('#')) {
+    const raw = trimmed.slice(1);
+    if (raw.length === 6) {
+      const r = parseInt(raw.slice(0, 2), 16);
+      const g = parseInt(raw.slice(2, 4), 16);
+      const b = parseInt(raw.slice(4, 6), 16);
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+  } else {
+    const m = trimmed.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i);
+    if (m) {
+      return `rgba(${m[1]}, ${m[2]}, ${m[3]}, ${alpha})`;
+    }
   }
   return trimmed;
 }
@@ -422,3 +428,116 @@ export function drawMeasureHeaderBar(
   }
   ctx.restore();
 }
+
+const STEP_TO_JIANPU_DIGIT: Record<string, string> = {
+  C: '1',
+  D: '2',
+  E: '3',
+  F: '4',
+  G: '5',
+  A: '6',
+  B: '7',
+};
+
+export interface ParsedNoteLabel {
+  digit: string;
+  accidental: string;
+  octDiff: number;
+}
+
+export function parseNoteNameToJianpu(noteName: string): ParsedNoteLabel | null {
+  const m = noteName.trim().match(/^([A-Ga-g])(#{1,2}|b{1,2}|♯{1,2}|♭{1,2})?(-?\d+)$/);
+  if (!m) return null;
+  const letter = m[1].toUpperCase();
+  const accRaw = m[2] ?? '';
+  const octave = Number.parseInt(m[3], 10);
+  const digit = STEP_TO_JIANPU_DIGIT[letter] ?? '1';
+
+  let accidental = '';
+  if (accRaw === '#' || accRaw === '♯') accidental = '♯';
+  else if (accRaw === 'b' || accRaw === '♭') accidental = '♭';
+  else if (accRaw === '##' || accRaw === '♯♯') accidental = '𝄪';
+  else if (accRaw === 'bb' || accRaw === '♭♭') accidental = '𝄫';
+
+  return { digit, accidental, octDiff: octave - 4 };
+}
+
+/**
+ * Draw a fixed-do Jianpu note label (optional accidental + digit + Canvas-drawn octave dots)
+ * with exact alignment ('left' | 'center' | 'right'), shared by Staff and Piano Roll modes (CHG-006).
+ * Returns total drawn width in CSS pixels.
+ */
+export function drawJianpuPitchText(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  centerY: number,
+  noteName: string,
+  color: string,
+  fontSize: number,
+  align: 'left' | 'center' | 'right' = 'left'
+): number {
+  const parsed = parseNoteNameToJianpu(noteName);
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.textBaseline = 'middle';
+
+  if (!parsed) {
+    ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.textAlign = align;
+    ctx.fillText(noteName, x, centerY);
+    const w = ctx.measureText(noteName).width;
+    ctx.restore();
+    return w;
+  }
+
+  const digitFont = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  const accFont = `700 ${Math.max(7.5, fontSize * 0.85)}px "Segoe UI Symbol", "Noto Music", sans-serif`;
+
+  ctx.font = digitFont;
+  const digitW = ctx.measureText(parsed.digit).width;
+  let accW = 0;
+  if (parsed.accidental) {
+    ctx.font = accFont;
+    accW = ctx.measureText(parsed.accidental).width;
+  }
+  const totalW = accW + digitW;
+
+  let startX = x;
+  if (align === 'right') startX = x - totalW;
+  else if (align === 'center') startX = x - totalW / 2;
+
+  ctx.textAlign = 'left';
+  if (parsed.accidental) {
+    ctx.font = accFont;
+    ctx.fillText(parsed.accidental, startX, centerY - 0.5);
+  }
+
+  const digitX = startX + accW;
+  ctx.font = digitFont;
+  ctx.fillText(parsed.digit, digitX, centerY);
+
+  const digitCenterX = digitX + digitW / 2;
+  const dotR = Math.max(1.0, Math.min(1.35, fontSize * 0.125));
+  const baseOffset = fontSize * 0.52;
+  const dotSpacing = Math.max(2.4, dotR * 2.3);
+
+  if (parsed.octDiff > 0) {
+    const count = Math.min(3, parsed.octDiff);
+    for (let i = 0; i < count; i++) {
+      ctx.beginPath();
+      ctx.arc(digitCenterX, centerY - baseOffset - i * dotSpacing, dotR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (parsed.octDiff < 0) {
+    const count = Math.min(3, -parsed.octDiff);
+    for (let i = 0; i < count; i++) {
+      ctx.beginPath();
+      ctx.arc(digitCenterX, centerY + baseOffset + i * dotSpacing, dotR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+  return totalW;
+}
+

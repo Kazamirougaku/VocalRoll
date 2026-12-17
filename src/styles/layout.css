@@ -177,21 +177,21 @@
   color: var(--accent-color);
 }
 
-/* Bottom Bar */
+/* Bottom Bar (CHG-007: ~2/3 of original 56..70px -> 37..47px) */
 .bottom-status-bar {
-  height: clamp(56px, 7.45vh, 70px);
+  height: clamp(37px, 5vh, 47px);
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 0 16px;
+  gap: 14px;
+  padding: 0 14px;
   background-color: var(--bg-panel);
   border-top: 1px solid var(--border-color);
 }
 
 .footer-song-title {
-  font-size: 15px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--text-primary);
   white-space: nowrap;
@@ -201,14 +201,14 @@
 
 .footer-song-title.is-placeholder {
   font-weight: 500;
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--text-muted);
 }
 
 .footer-metrics {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
   flex-shrink: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
@@ -216,12 +216,12 @@
 .footer-metric-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
-  border-radius: 6px;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 5px;
   background-color: var(--bg-card);
   border: 1px solid var(--border-color);
-  font-size: 13px;
+  font-size: 12px;
 }
 
 .footer-metric-pill .k {

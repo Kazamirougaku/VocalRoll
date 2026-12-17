@@ -1,0 +1,61 @@
+# SingingStudio v2.0 規格變更紀錄（CHANGE_LIST）
+
+本文件依據專案開發憲章，紀錄開發者於側邊實測後核准之規格調整項目。
+
+---
+
+## CHG-001：五線譜模式調性主音軌道底色強化標示
+- **日期**：2026-12-17
+- **影響範圍**：`SPEC_v01.md` §3.1、`src/renderers/staffRenderer.ts`、`src/renderers/pianoRollRenderer.ts`
+- **變更內容**：
+  - 五線譜模式比照 MIDI 編輯器模式，於當前小節有效調性主音（`tonicStepMod7`，含曲中轉調即時切換）之全八度軌道上，以高辨識度主題色（`tonicHighlightBackground`）填色標示，並在左側單直欄調號區同步延伸，協助歌者快速辨識調性基礎音。
+
+## CHG-002：五線譜模式動態裁切可視音域範圍並維持音符等高
+- **日期**：2026-12-17
+- **影響範圍**：`SPEC_v01.md` §3.1.A、§3.1.B、`src/renderers/staffRenderer.ts`、`src/core/timeline/phraseSlicer.ts`
+- **變更內容**：
+  - 五線譜模式不再強制顯示完整高音（`E4..F5`）與低音（`G2..A3`）全譜表範圍，改比照 MIDI 編輯器依全曲實際音域 `[songMinStep .. songMaxStep]` 動態裁切可視自然音階步距（上下各留 2 步緩衝，最小可視跨度 11 步），以維持穩定且舒適的等高音符長條 `H` 與 `2H` 線距。
+  - 僅繪製落於可視範圍內之古典五線譜線（含 `C4` 虛線）及其左側英文／簡譜線音高標籤；`[rap]` 音符改置於可視音域垂直中央。
+
+## CHG-003：提示音（MIDI）合成器支援 8 種樂器音色（預設豎笛）
+- **日期**：2026-12-17
+- **影響範圍**：`SPEC_v01.md` §2.4、§6.2、`src/types/state.ts`、`src/audio/guideSynth.ts`、`src/audio/audioEngine.ts`、`src/state/studioStore.ts`、`src/ui/right/AudioMixerPanel.tsx`
+- **變更內容**：
+  - 提示音合成引擎由單一正弦波擴充為 8 種純 Web Audio 合成樂器音色（嚴格套用當前選擇之音律頻率 `freqHz`）：
+    1. **豎笛 (`clarinet`，預設)**
+    2. **長笛 (`flute`)**
+    3. **中國笛 (`dizi`)**
+    4. **鋼琴 (`piano`)**
+    5. **Marimba (`marimba`)**：單音時值超過門檻（`> 0.55s`）自動轉為連續單音滾奏敲擊（Roll）
+    6. **音樂盒 (`musicBox`)**
+    7. **小提琴 (`violin`)**：拉弦音色與柔和抖音
+    8. **Bass (`bass`)**：大提琴彈撥（Pizzicato）
+  - 於右側第 4 張卡片「三軌獨立混音」中新增「提示音音色」下拉選單，支援播放中即時切換。
+
+## CHG-004：提示音合成器新增正弦波（Sine）音色
+- **日期**：2026-12-17
+- **影響範圍**：`SPEC_v01.md` §6.2、`src/types/state.ts`、`src/audio/guideSynth.ts`
+- **變更內容**：
+  - 於「提示音音色」選單新增 **正弦波 (`sine`)** 選項（保留原純淨正弦波起音與衰減包絡，預設仍為豎笛 `clarinet`），共 9 種可切換提示音色。
+
+## CHG-005：Top Bar 右側控制項順序調整
+- **日期**：2026-12-17
+- **影響範圍**：`SPEC_v01.md` §2.2、`src/ui/left/KeyControlHeader.tsx`
+- **變更內容**：
+  - 將 `[五線譜 | MIDI 編輯器]` 視圖切換鈕移至 Top Bar 最右側。
+  - 靠右群組由左至右依序排列為：`歌詞位置下拉選單（五線譜模式顯示）` → `[英文 C4 | 簡譜 1]` → `[五線譜 | MIDI 編輯器]`。
+
+## CHG-006：英文／簡譜標記設定同步套用至 MIDI 編輯器模式
+- **日期**：2026-12-17
+- **影響範圍**：`SPEC_v01.md` §2.2、§3.2、`src/ui/left/KeyControlHeader.tsx`、`src/renderers/IScoreRenderer.ts`、`src/renderers/pianoRollRenderer.ts`
+- **變更內容**：
+  - `[英文 C4 | 簡譜 1]` 切換鈕於五線譜與 MIDI 編輯器兩種模式下皆常駐顯示。
+  - 於 MIDI 編輯器切換為「簡譜 1」模式時，左側鋼琴鍵盤之 `C` 八度標記、音域極值標示與音符 Bar 內部音名皆以固定調簡譜（含升降記號與 Canvas 繪製之高低音圓點）顯示。
+
+## CHG-007：底部狀態列（Bottom Bar）高度縮減至原高度之 2/3
+- **日期**：2026-12-17
+- **影響範圍**：`SPEC_v01.md` §2.1、`src/styles/layout.css`
+- **變更內容**：
+  - 將左側主工作區最下方之 Bottom Bar 高度由 `clamp(56px, 7.45vh, 70px)` 縮減至原高度約 2/3（取整數）：`clamp(37px, 5vh, 47px)`，並同步微調內部膠囊上下內距以騰出更多雙行譜面垂直空間。
+
+

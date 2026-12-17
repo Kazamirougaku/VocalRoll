@@ -1,7 +1,8 @@
 import { studioStore, useStudioState } from '../../state/studioStore';
+import { GUIDE_INSTRUMENT_OPTIONS, type GuideInstrumentId } from '../../types/state';
 
 export function AudioMixerPanel() {
-  const { mixer, recording } = useStudioState();
+  const { mixer, guideInstrument, recording } = useStudioState();
 
   return (
     <section className="ctrl-card">
@@ -61,6 +62,25 @@ export function AudioMixerPanel() {
           onChange={(e) => studioStore.updateMixer({ guideVolume: Number(e.target.value) })}
         />
         <span className="mixer-pct tabular-nums">{Math.round(mixer.guideVolume * 100)}%</span>
+      </div>
+
+      {/* Guide Tone Instrument Selector (CHG-003) */}
+      <div className="playback-row">
+        <span style={{ fontSize: 11.5, color: 'var(--text-muted)', whiteSpace: 'nowrap', width: 56 }}>
+          提示音色
+        </span>
+        <select
+          className="studio-select grow"
+          aria-label="提示音合成樂器"
+          value={guideInstrument}
+          onChange={(e) => studioStore.setGuideInstrument(e.target.value as GuideInstrumentId)}
+        >
+          {GUIDE_INSTRUMENT_OPTIONS.map((inst) => (
+            <option key={inst.id} value={inst.id}>
+              {inst.label}
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* Vocal Playback */}

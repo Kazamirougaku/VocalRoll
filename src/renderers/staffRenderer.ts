@@ -173,29 +173,35 @@ export class StaffRenderer implements IScoreRenderer {
       payload.songMaxStep
     );
 
+    // Dynamic visible diatonic step cropping based on song range (CHG-002):
+    // Mirrors Piano Roll cropping so notes retain comfortable equal height H
+    // instead of forcing full treble+bass range when the song only touches C4.
+    let visMinStep: number;
+    let visMaxStep: number;
+    if (payload.isEmpty) {
+      visMinStep = 1; // D4
+      visMaxStep = 11; // G5 (shows full treble staff when idle)
+    } else {
+      visMinStep = payload.songMinStep - 2;
+      visMaxStep = payload.songMaxStep + 2;
+      const minSpan = 11;
+      while (visMaxStep - visMinStep + 1 < minSpan) {
+        visMaxStep += 1;
+        if (visMaxStep - visMinStep + 1 < minSpan) {
+          visMinStep -= 1;
+        }
+      }
+    }
+
     const showC4Dashed =
-      (payload.showTreble && payload.showBass) ||
-      (payload.songMinStep <= 0 && payload.songMaxStep >= 0) ||
+      (0 >= visMinStep && 0 <= visMaxStep) ||
       lyricZone.kind === 'c4-below-treble' ||
       lyricZone.kind === 'c4-above-bass';
 
-    // Visible diatonic step range (ensuring staff lines + full song range + 1-step margin)
-    let visMinStep = payload.songMinStep;
-    let visMaxStep = payload.songMaxStep;
-    if (payload.showTreble) {
-      visMinStep = Math.min(visMinStep, 2);
-      visMaxStep = Math.max(visMaxStep, 10);
-    }
-    if (payload.showBass) {
-      visMinStep = Math.min(visMinStep, -10);
-      visMaxStep = Math.max(visMaxStep, -2);
-    }
     if (showC4Dashed) {
       visMinStep = Math.min(visMinStep, 0);
       visMaxStep = Math.max(visMaxStep, 0);
     }
-    visMinStep -= 1;
-    visMaxStep += 1;
 
     // Partition vertical space between header, staff area, and unified lyric band
     let staffAreaTop = topHeaderH + 4;
@@ -214,10 +220,10 @@ export class StaffRenderer implements IScoreRenderer {
     const staffAreaH = Math.max(48, staffAreaBottom - staffAreaTop);
     const totalVisibleSteps = Math.max(1, visMaxStep - visMinStep + 1);
 
-    // Core geometry formula (SPEC Section 3.1.A):
-    // H = clamp(staffAreaH / totalVisibleSteps, 6.0, 18.0)
+    // Core geometry formula (SPEC 3.1.A + CHG-002):
+    // H = clamp(staffAreaH / totalVisibleSteps, 6.0, 20.0)
     // 1 StaffStep = H; adjacent staff lines = 2 * H
-    const H = Math.max(6.0, Math.min(18.0, staffAreaH / totalVisibleSteps));
+    const H = Math.max(6.0, Math.min(20.0, staffAreaH / totalVisibleSteps));
     const totalStaffH = totalVisibleSteps * H;
     const gridTopY = staffAreaTop + (staffAreaH - totalStaffH) / 2;
     const gridBottomY = gridTopY + totalStaffH;
@@ -260,30 +266,46 @@ export class StaffRenderer implements IScoreRenderer {
     ctx.lineTo(LABEL_COL_W + 0.5, height);
     ctx.stroke();
 
-    // 2. Pickup measure shading & subtle tonic pitch band guide
-    for (const ml of measureLayouts) {
-      if (ml.isPickup) {
-        ctx.fillStyle = desaturateColor(theme.lineTrackBackground, 0.88, 0.78);
-        ctx.fillRect(ml.left, gridTopY, ml.width, totalStaffH);
-      }
-      // Subtle tonic band highlight for sight-singing anchor
-      for (let step = visMinStep; step <= visMaxStep; step++) {
-        const mod7 = ((step % 7) + 7) % 7;
-        if (mod7 === ml.tonicStepMod7) {
-          const r = stepRects.get(step)!;
-          ctx.fillStyle = hexWithAlpha(theme.tonicHighlightBackground, ml.isPickup ? 0.16 : 0.24);
-          ctx.fillRect(ml.left, r.top, ml.width, r.height);
-        }
-      }
-    }
-
-    // Also tint tonic row inside key-signature column
-    for (let step = visMinStep; step <= visMaxStep; step++) {
+    // 2. Diatonic row backgrounds + high-visibility Tonic track highlight (CHG-001)
+    for (let step = visMaxStep; step >= visMinStep; step--) {
+      const r = stepRects.get(step)!;
+      const isLineStep = Math.abs(step) % 2 === 0;
       const mod7 = ((step % 7) + 7) % 7;
-      if (mod7 === payload.tonicStepMod7) {
-        const r = stepRects.get(step)!;
-        ctx.fillStyle = hexWithAlpha(theme.tonicHighlightBackground, 0.22);
-        ctx.fillRect(LABEL_COL_W, r.top, KEY_COL_W, r.height);
+
+      // Key-signature column track shading + tonic highlight
+      if (!payload.isEmpty && mod7 === payload.tonicStepMod7) {
+        ctx.fillStyle = hexWithAlpha(theme.tonicHighlightBackground, 0.72);
+      } else {
+        ctx.fillStyle = isLineStep
+          ? hexWithAlpha(theme.lineTrackBackground, 0.55)
+          : hexWithAlpha(theme.spaceTrackBackground, 0.45);
+      }
+      ctx.fillRect(LABEL_COL_W, r.top, KEY_COL_W, r.height + 0.3);
+
+      // Measure grid tracks (respecting inline modulation tonic changes & pickup dimming)
+      if (measureLayouts.length === 0) {
+        ctx.fillStyle = isLineStep
+          ? hexWithAlpha(theme.lineTrackBackground, 0.55)
+          : hexWithAlpha(theme.spaceTrackBackground, 0.45);
+        ctx.fillRect(gridLeftX, r.top, gridW, r.height + 0.3);
+      } else {
+        for (const ml of measureLayouts) {
+          if (mod7 === ml.tonicStepMod7) {
+            const tonicBase = ml.isPickup
+              ? desaturateColor(theme.tonicHighlightBackground, 0.65, 0.75)
+              : theme.tonicHighlightBackground;
+            ctx.fillStyle = hexWithAlpha(tonicBase, ml.isPickup ? 0.55 : 0.76);
+            ctx.fillRect(ml.left, r.top, ml.width + 0.3, r.height + 0.3);
+          } else {
+            const baseTrack = isLineStep
+              ? theme.lineTrackBackground
+              : theme.spaceTrackBackground;
+            ctx.fillStyle = ml.isPickup
+              ? desaturateColor(baseTrack, 0.88, 0.78)
+              : hexWithAlpha(baseTrack, 0.52);
+            ctx.fillRect(ml.left, r.top, ml.width + 0.3, r.height + 0.3);
+          }
+        }
       }
     }
 
@@ -352,48 +374,44 @@ export class StaffRenderer implements IScoreRenderer {
     ctx.stroke();
     ctx.restore();
 
-    // 4. Draw classical 5-line Treble & Bass staff lines + C4 dashed anchor line
+    // 4. Draw classical Treble & Bass staff lines that fall inside the dynamically cropped range (CHG-002)
     const drawnStaffLines: number[] = [];
     ctx.save();
     ctx.strokeStyle = theme.staffLineColor;
     ctx.lineWidth = 1.15;
 
-    if (payload.showTreble) {
-      for (const step of TREBLE_LINES) {
-        const r = stepRects.get(step);
-        if (r) {
-          const y = Math.round(r.centerY) + 0.5;
-          ctx.beginPath();
-          ctx.moveTo(LABEL_COL_W, y);
-          ctx.lineTo(gridRightX, y);
-          ctx.stroke();
-          drawnStaffLines.push(step);
-        }
+    for (const step of TREBLE_LINES) {
+      const r = stepRects.get(step);
+      if (r) {
+        const y = Math.round(r.centerY) + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(LABEL_COL_W, y);
+        ctx.lineTo(gridRightX, y);
+        ctx.stroke();
+        drawnStaffLines.push(step);
       }
     }
 
-    if (payload.showBass) {
-      for (const step of BASS_LINES) {
-        const r = stepRects.get(step);
-        if (r) {
-          const y = Math.round(r.centerY) + 0.5;
-          ctx.beginPath();
-          ctx.moveTo(LABEL_COL_W, y);
-          ctx.lineTo(gridRightX, y);
-          ctx.stroke();
-          drawnStaffLines.push(step);
-        }
+    for (const step of BASS_LINES) {
+      const r = stepRects.get(step);
+      if (r) {
+        const y = Math.round(r.centerY) + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(LABEL_COL_W, y);
+        ctx.lineTo(gridRightX, y);
+        ctx.stroke();
+        drawnStaffLines.push(step);
       }
     }
 
-    // C4 dashed horizontal anchor line across full grid
+    // C4 dashed horizontal anchor line across full grid when visible
     if (showC4Dashed) {
       const r = stepRects.get(0);
       if (r) {
         const y = Math.round(r.centerY) + 0.5;
         ctx.save();
-        ctx.strokeStyle = hexWithAlpha(theme.accentColor, 0.55);
-        ctx.lineWidth = 1.1;
+        ctx.strokeStyle = hexWithAlpha(theme.accentColor, 0.65);
+        ctx.lineWidth = 1.15;
         ctx.setLineDash([6, 5]);
         ctx.beginPath();
         ctx.moveTo(LABEL_COL_W, y);
@@ -484,23 +502,10 @@ export class StaffRenderer implements IScoreRenderer {
           const s = slice.staffStep;
           const ledgerSteps: number[] = [];
 
-          if (payload.showTreble && s > 10) {
+          if (s > 10) {
             for (let ls = 12; ls <= s; ls += 2) ledgerSteps.push(ls);
-          }
-          if (payload.showBass && s < -10) {
+          } else if (s < -10) {
             for (let ls = -12; ls >= s; ls -= 2) ledgerSteps.push(ls);
-          }
-          if (payload.showTreble && !payload.showBass && s < 2) {
-            for (let ls = 0; ls >= s; ls -= 2) {
-              if (ls === 0 && showC4Dashed) continue;
-              ledgerSteps.push(ls);
-            }
-          }
-          if (payload.showBass && !payload.showTreble && s > -2) {
-            for (let ls = 0; ls <= s; ls += 2) {
-              if (ls === 0 && showC4Dashed) continue;
-              ledgerSteps.push(ls);
-            }
           }
 
           for (const ls of ledgerSteps) {

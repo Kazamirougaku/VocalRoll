@@ -1,5 +1,6 @@
 import type { OverlayPitchSample } from '../types/render';
-import type { MicTelemetry, MixerState, RecordingState } from '../types/state';
+import type { GuideInstrumentId, MicTelemetry, MixerState, RecordingState } from '../types/state';
+import { scheduleSynthesizedGuideTone } from './guideSynth';
 import { VocalRecorder } from './recorder';
 
 export interface GuideScheduleEvent {
@@ -101,7 +102,8 @@ export class AudioEngine {
   private guideEvents: GuideScheduleEvent[] = [];
   private phraseWindows: PhraseWindow[] = [];
   private scheduledEventIndices = new Set<number>();
-  private activeGuideNodes: OscillatorNode[] = [];
+  private activeGuideNodes: AudioScheduledSourceNode[] = [];
+  private guideInstrument: GuideInstrumentId = 'clarinet';
   private guideTimerId: number | null = null;
   private rafId: number | null = null;
   private lastUiTickPushTime = 0;
@@ -423,6 +425,10 @@ export class AudioEngine {
     this.applyMixerGains();
   }
 
+  setGuideInstrument(instrument: GuideInstrumentId): void {
+    this.guideInstrument = instrument;
+  }
+
   private applyMixerGains(): void {
     if (!this.audioCtx) return;
     const now = this.audioCtx.currentTime;
@@ -612,36 +618,17 @@ export class AudioEngine {
       if (ev.isRap) {
         this.scheduleWoodblock(t0);
       } else if (ev.freqHz > 0) {
-        this.scheduleGuideTone(t0, durSec, ev.freqHz);
+        scheduleSynthesizedGuideTone(
+          this.audioCtx,
+          this.guideGainNode,
+          this.guideInstrument,
+          t0,
+          durSec,
+          ev.freqHz,
+          this.activeGuideNodes
+        );
       }
     }
-  }
-
-  private scheduleGuideTone(t0: number, durSec: number, freqHz: number): void {
-    if (!this.audioCtx || !this.guideGainNode) return;
-    const osc = this.audioCtx.createOscillator();
-    const g = this.audioCtx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(freqHz, t0);
-
-    // SPEC 6.2: 0.0001 -> (15ms linear) 1.15 -> (40ms exp) 1.0 -> 15ms linear fade out to 0.0001
-    const fadeOutStart = Math.max(t0 + 0.02, t0 + durSec - 0.015);
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.linearRampToValueAtTime(1.15, t0 + 0.015);
-    g.gain.exponentialRampToValueAtTime(1.0, Math.min(fadeOutStart, t0 + 0.055));
-    g.gain.setValueAtTime(1.0, fadeOutStart);
-    g.gain.linearRampToValueAtTime(0.0001, t0 + durSec);
-
-    osc.connect(g);
-    g.connect(this.guideGainNode);
-    osc.start(t0);
-    osc.stop(t0 + durSec + 0.01);
-
-    this.activeGuideNodes.push(osc);
-    osc.onended = () => {
-      const idx = this.activeGuideNodes.indexOf(osc);
-      if (idx >= 0) this.activeGuideNodes.splice(idx, 1);
-    };
   }
 
   private scheduleWoodblock(t0: number): void {
