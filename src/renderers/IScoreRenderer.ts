@@ -397,6 +397,7 @@ export function drawUnifiedLyricBand(
 
 /**
  * Draw bar numbers & BPM tempo markers in the top header strip (0 .. topHeaderH).
+ * Font size matches primary lyrics (14px) for effortless sight-reading (CHG-016).
  */
 export function drawMeasureHeaderBar(
   ctx: CanvasRenderingContext2D,
@@ -406,21 +407,23 @@ export function drawMeasureHeaderBar(
 ): void {
   ctx.save();
   ctx.textBaseline = 'middle';
-  const midY = topY + 11;
+  const midY = topY + 12;
+  const headerFont = '700 14px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.font = headerFont;
 
   for (const ml of measures) {
     // Bar number
-    ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    const barStr = String(ml.bar);
     ctx.fillStyle = theme.textMuted;
     ctx.textAlign = 'left';
-    ctx.fillText(String(ml.bar), ml.left + 4, midY);
+    ctx.fillText(barStr, ml.left + 4, midY);
+    const barNumRight = ml.left + 4 + ctx.measureText(barStr).width;
 
     // Tempo markers
     for (const tm of ml.tempoMarkers) {
       const tx = tickToMeasureX(tm.tick, ml);
-      const labelX = Math.max(ml.left + 26, tx);
-      if (labelX + 42 <= ml.right + 10) {
-        ctx.font = '600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+      const labelX = Math.max(barNumRight + 10, tx);
+      if (labelX + 52 <= ml.right + 14) {
         ctx.fillStyle = theme.accentColor;
         ctx.fillText(`♩=${tm.bpm}`, labelX, midY);
       }
@@ -464,7 +467,8 @@ export function parseNoteNameToJianpu(noteName: string): ParsedNoteLabel | null 
 
 /**
  * Draw a fixed-do Jianpu note label (optional accidental + digit + Canvas-drawn octave dots)
- * with exact alignment ('left' | 'center' | 'right'), shared by Staff and Piano Roll modes (CHG-006).
+ * with generous breathing room between digit ink and octave dots, plus optical vertical centering
+ * so dots never smudge into digits even in compact bars/pills (CHG-006, CHG-017).
  * Returns total drawn width in CSS pixels.
  */
 export function drawJianpuPitchText(
@@ -506,33 +510,44 @@ export function drawJianpuPitchText(
   if (align === 'right') startX = x - totalW;
   else if (align === 'center') startX = x - totalW / 2;
 
+  // Optical vertical shift: nudge digit slightly away from octave dots so the whole
+  // (digit + dots) glyph stays centered while preserving clear white space between digit & dot
+  const absOct = Math.min(3, Math.abs(parsed.octDiff));
+  const dotR = Math.max(1.25, Math.min(1.55, fontSize * 0.15));
+  const dotGap = Math.max(2.3, fontSize * 0.25);
+  const dotSpacing = Math.max(3.2, dotR * 2.45);
+  const digitHalfCap = fontSize * 0.36; // visual half-height of monospace bold digit
+
+  let digitCenterY = centerY;
+  if (parsed.octDiff > 0) {
+    digitCenterY = centerY + (absOct === 1 ? 1.8 : 2.6);
+  } else if (parsed.octDiff < 0) {
+    digitCenterY = centerY - (absOct === 1 ? 1.8 : 2.6);
+  }
+
   ctx.textAlign = 'left';
   if (parsed.accidental) {
     ctx.font = accFont;
-    ctx.fillText(parsed.accidental, startX, centerY - 0.5);
+    ctx.fillText(parsed.accidental, startX, digitCenterY - 0.4);
   }
 
   const digitX = startX + accW;
   ctx.font = digitFont;
-  ctx.fillText(parsed.digit, digitX, centerY);
+  ctx.fillText(parsed.digit, digitX, digitCenterY);
 
   const digitCenterX = digitX + digitW / 2;
-  const dotR = Math.max(1.0, Math.min(1.35, fontSize * 0.125));
-  const baseOffset = fontSize * 0.52;
-  const dotSpacing = Math.max(2.4, dotR * 2.3);
+  const firstDotDist = digitHalfCap + dotGap + dotR;
 
   if (parsed.octDiff > 0) {
-    const count = Math.min(3, parsed.octDiff);
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < absOct; i++) {
       ctx.beginPath();
-      ctx.arc(digitCenterX, centerY - baseOffset - i * dotSpacing, dotR, 0, Math.PI * 2);
+      ctx.arc(digitCenterX, digitCenterY - firstDotDist - i * dotSpacing, dotR, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (parsed.octDiff < 0) {
-    const count = Math.min(3, -parsed.octDiff);
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < absOct; i++) {
       ctx.beginPath();
-      ctx.arc(digitCenterX, centerY + baseOffset + i * dotSpacing, dotR, 0, Math.PI * 2);
+      ctx.arc(digitCenterX, digitCenterY + firstDotDist + i * dotSpacing, dotR, 0, Math.PI * 2);
       ctx.fill();
     }
   }

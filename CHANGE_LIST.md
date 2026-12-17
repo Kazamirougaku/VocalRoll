@@ -110,6 +110,20 @@
 - **變更內容**：
   - 將 `[英文 C4 | 簡譜 1]` 改為單一整塊可點擊切換之 Toggle 控制項，點擊元件內任意位置即直接於英文與簡譜之間切換，無需精準點擊未選中側。
 
+## CHG-016：譜面上方小節號與拍速標記放大至與主歌詞同字級（14px）
+- **日期**：2026-12-17
+- **影響範圍**：`src/renderers/IScoreRenderer.ts`、`src/renderers/staffRenderer.ts`、`src/renderers/pianoRollRenderer.ts`、`src/renderers/overlayRenderer.ts`
+- **變更內容**：
+  - 將五線譜與 MIDI 編輯器頂部標頭列高度由 `22px` 微調至 `26px`，小節號與 `♩=BPM` 拍速文字放大為 `700 14px`（與主歌詞字級一致），並動態計算小節號寬度避免與拍速文字重疊。
+
+## CHG-017：移除 MIDI 編輯器鍵盤重複標示並優化簡譜高低音圓點間距
+- **日期**：2026-12-17
+- **影響範圍**：`src/renderers/IScoreRenderer.ts`、`src/renderers/pianoRollRenderer.ts`、`src/renderers/staffRenderer.ts`
+- **變更內容**：
+  - 移除 MIDI 編輯器左側鋼琴鍵盤右側重複的純文字 `C` 音高標記，統一保留小黑框膠囊標示（涵蓋音域極值與不重疊之 `C` 八度參考鍵）。
+  - 全面優化簡譜高低音圓點排版：導入視覺重心微移（高音點數字微下移、低音點數字微上移）、增大字體頂／底緣與圓點之間的清晰留白（≥ 2.2px）並加大實心圓點半徑（~1.45px），同時微調緊湊區字級與小黑框高度（18～20px），徹底解決高低音點與數字黏連不易辨識的問題。
+
+
 
 
 

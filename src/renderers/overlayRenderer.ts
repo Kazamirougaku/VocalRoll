@@ -233,7 +233,7 @@ export function renderOverlayFrame(
   drawInterruptedScanline(
     ctx,
     scanX,
-    Math.max(22, geometry.gridTopY - 4),
+    Math.max(26, geometry.gridTopY - 4),
     geometry.height - 4,
     geometry.lyricBoxes,
     theme.scanlineColor

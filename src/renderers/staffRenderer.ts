@@ -25,23 +25,13 @@ import {
 const TREBLE_LINE_SET = new Set<number>([2, 4, 6, 8, 10]); // E4, G4, B4, D5, F5
 const BASS_LINE_SET = new Set<number>([-10, -8, -6, -4, -2]); // G2, B2, D3, F3, A3
 
-const STEP_TO_JIANPU: Record<string, string> = {
-  C: '1',
-  D: '2',
-  E: '3',
-  F: '4',
-  G: '5',
-  A: '6',
-  B: '7',
-};
-
 const LABEL_COL_W = 36;
 const KEY_COL_W = 22;
 const LEFT_TOTAL_W = LABEL_COL_W + KEY_COL_W; // 58px (SPEC Section 3.1.C)
 
 /**
- * Draw Jianpu number + Canvas-drawn solid octave dots (radius ~1.3px)
- * avoiding OS font combining-mark misalignment (SPEC Section 3.1.C).
+ * Draw Jianpu number + Canvas-drawn solid octave dots with generous gap & optical centering
+ * avoiding OS font combining-mark misalignment or dot-digit crowding (SPEC 3.1.C, CHG-017).
  */
 function drawJianpuLabel(
   ctx: CanvasRenderingContext2D,
@@ -52,36 +42,7 @@ function drawJianpuLabel(
   fontSize: number
 ): void {
   const { step, octave } = staffStepToLetterOctave(staffStep);
-  const digit = STEP_TO_JIANPU[step] ?? '1';
-
-  ctx.save();
-  ctx.fillStyle = color;
-  ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(digit, centerX, centerY);
-
-  const octDiff = octave - 4; // C4..B4 = 0 dots
-  const dotR = 1.3;
-  const baseOffset = fontSize * 0.56;
-  const dotSpacing = 3.2;
-
-  if (octDiff > 0) {
-    const count = Math.min(3, octDiff);
-    for (let i = 0; i < count; i++) {
-      ctx.beginPath();
-      ctx.arc(centerX, centerY - baseOffset - i * dotSpacing, dotR, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else if (octDiff < 0) {
-    const count = Math.min(3, -octDiff);
-    for (let i = 0; i < count; i++) {
-      ctx.beginPath();
-      ctx.arc(centerX, centerY + baseOffset + i * dotSpacing, dotR, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  ctx.restore();
+  drawJianpuPitchText(ctx, centerX, centerY, `${step}${octave}`, color, fontSize, 'center');
 }
 
 function drawPitchLineLabel(
@@ -93,7 +54,10 @@ function drawPitchLineLabel(
   color: string,
   noteHeight: number
 ): void {
-  const fontSize = Math.max(8.5, Math.min(11, noteHeight * 0.58));
+  const fontSize =
+    mode === 'jianpu'
+      ? Math.max(8, Math.min(10.5, noteHeight * 0.42))
+      : Math.max(8.5, Math.min(11, noteHeight * 0.52));
   if (mode === 'jianpu') {
     drawJianpuLabel(ctx, centerX, centerY, staffStep, color, fontSize);
     return;
@@ -163,7 +127,7 @@ export class StaffRenderer implements IScoreRenderer {
     const gridRightX = Math.max(gridLeftX + 100, width - 12);
     const gridW = gridRightX - gridLeftX;
 
-    const topHeaderH = 22;
+    const topHeaderH = 26;
     const lyricBandH = payload.maskHideLyrics
       ? 10
       : Math.max(44, Math.min(56, Math.round(height * 0.21)));
@@ -617,7 +581,7 @@ export class StaffRenderer implements IScoreRenderer {
               const centerY = r.centerY + 0.5;
 
               if (payload.lineLabelMode === 'jianpu' && !slice.isRap) {
-                const jpFont = Math.max(8, Math.min(11.5, Math.min(headW, barH) * 0.46));
+                const jpFont = Math.max(7.5, Math.min(10, Math.min(headW, barH) * 0.4));
                 drawJianpuPitchText(ctx, centerX, centerY, slice.noteName, labelColor, jpFont, 'center');
               } else {
                 const textLen = slice.noteName.length;

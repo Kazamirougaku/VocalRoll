@@ -45,7 +45,7 @@ export class PianoRollRenderer implements IScoreRenderer {
     const gridRightX = Math.max(gridLeftX + 100, width - 12);
     const gridW = gridRightX - gridLeftX;
 
-    const topHeaderH = 22;
+    const topHeaderH = 26;
     const lyricBandH = payload.maskHideLyrics
       ? 10
       : Math.max(44, Math.min(56, Math.round(height * 0.21)));
@@ -159,15 +159,13 @@ export class PianoRollRenderer implements IScoreRenderer {
 
     const keyX = RANGE_BAR_W;
     const keyW = PIANO_KEY_W - RANGE_BAR_W;
-    const keyFontSize = Math.max(8, Math.min(10, semiH * 0.78));
 
     for (let midi = maxMidi; midi >= minMidi; midi--) {
       const r = midiRects.get(midi)!;
       const pc = ((midi % 12) + 12) % 12;
       const isBlack = BLACK_KEY_PCS.has(pc);
-      const isC = pc === 0;
 
-      // Key fill (white vs dark black key)
+      // Key fill (white vs dark black key — plain right-side C text removed to avoid duplication, CHG-017)
       ctx.fillStyle = isBlack ? '#111827' : '#CBD5E1';
       ctx.fillRect(keyX, r.top + 0.5, keyW - 1, Math.max(1, r.height - 1));
 
@@ -176,79 +174,76 @@ export class PianoRollRenderer implements IScoreRenderer {
         ctx.fillStyle = '#1F2937';
         ctx.fillRect(keyX, r.top + 1, Math.max(4, keyW * 0.65), Math.max(1, r.height - 2));
       }
-
-      // Octave label on every C key (supports both English C4 and Jianpu 1 with octave dots, CHG-006)
-      if (isC) {
-        const oct = Math.floor(midi / 12) - 1;
-        const cName = `C${oct}`;
-        if (payload.lineLabelMode === 'jianpu') {
-          drawJianpuPitchText(
-            ctx,
-            PIANO_KEY_W - 6,
-            r.centerY + 0.5,
-            cName,
-            '#0F172A',
-            Math.max(7.5, Math.min(9.5, keyFontSize)),
-            'right'
-          );
-        } else {
-          ctx.save();
-          ctx.font = `700 ${keyFontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-          ctx.fillStyle = '#0F172A';
-          ctx.textAlign = 'right';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(cName, PIANO_KEY_W - 4, r.centerY + 0.5);
-          ctx.restore();
-        }
-      }
     }
 
-    // 4. Vocal Range Indicator bar (leftmost 4px) + extreme pitch badges (SPEC 3.2.B + CHG-006)
+    // 4. Vocal Range Indicator bar (leftmost 4px) + unified dark-pill pitch badges (CHG-017):
+    // Keeps dark pill badges cleanly on the keyboard without duplicate plain text on the right.
     const highRect = midiRects.get(Math.min(maxMidi, payload.songMaxMidi));
     const lowRect = midiRects.get(Math.max(minMidi, payload.songMinMidi));
     if (highRect && lowRect) {
       ctx.fillStyle = theme.accentColor;
       ctx.fillRect(0, highRect.top, RANGE_BAR_W, Math.max(2, lowRect.bottom - highRect.top));
+    }
 
-      // Extreme note labels (e.g. G5 / E3 or Jianpu equivalent) when non-empty
-      if (!payload.isEmpty) {
-        ctx.save();
-        const drawRangeTag = (midi: number, y: number) => {
-          const name = midiNumberToSimpleName(midi);
-          const tagFontSize = 8.5;
-          ctx.font = `700 ${tagFontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-          const tw =
-            payload.lineLabelMode === 'jianpu'
-              ? Math.max(16, ctx.measureText(name).width + 2)
-              : ctx.measureText(name).width + 4;
-          const tagH = payload.lineLabelMode === 'jianpu' ? 14 : 11;
-          ctx.fillStyle = hexWithAlpha(theme.outerBackground, 0.88);
-          drawRoundedRect(ctx, RANGE_BAR_W + 1, y - tagH / 2, tw, tagH, 2);
-          ctx.fill();
+    const drawKeyboardPill = (midi: number, y: number, isRangeExtreme: boolean) => {
+      const name = midiNumberToSimpleName(midi);
+      const oct = Math.floor(midi / 12) - 1;
+      const absOctDiff = Math.abs(oct - 4);
+      const isJianpu = payload.lineLabelMode === 'jianpu';
+      const tagFontSize = isJianpu ? 8.5 : 9;
+      const tagH = isJianpu ? (absOctDiff >= 2 ? 22 : absOctDiff === 1 ? 18 : 14) : 13;
+      const pillW = Math.min(keyW - 4, isJianpu ? 28 : 30);
 
-          if (payload.lineLabelMode === 'jianpu') {
-            drawJianpuPitchText(
-              ctx,
-              RANGE_BAR_W + 1 + tw / 2,
-              y + 0.5,
-              name,
-              theme.accentColor,
-              tagFontSize,
-              'center'
-            );
-          } else {
-            ctx.fillStyle = theme.accentColor;
-            ctx.textAlign = 'left';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(name, RANGE_BAR_W + 3, y + 0.5);
-          }
-        };
+      ctx.save();
+      ctx.fillStyle = hexWithAlpha(theme.outerBackground, isRangeExtreme ? 0.92 : 0.78);
+      drawRoundedRect(ctx, RANGE_BAR_W + 2, y - tagH / 2, pillW, tagH, 3);
+      ctx.fill();
 
-        drawRangeTag(payload.songMaxMidi, highRect.centerY);
-        if (payload.songMinMidi !== payload.songMaxMidi) {
-          drawRangeTag(payload.songMinMidi, lowRect.centerY);
-        }
-        ctx.restore();
+      if (isRangeExtreme) {
+        ctx.strokeStyle = hexWithAlpha(theme.accentColor, 0.7);
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+      }
+
+      const textColor = isRangeExtreme ? theme.accentColor : theme.textPrimary;
+      if (isJianpu) {
+        drawJianpuPitchText(
+          ctx,
+          RANGE_BAR_W + 2 + pillW / 2,
+          y,
+          name,
+          textColor,
+          tagFontSize,
+          'center'
+        );
+      } else {
+        ctx.font = `700 ${tagFontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+        ctx.fillStyle = textColor;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(name, RANGE_BAR_W + 2 + pillW / 2, y + 0.5);
+      }
+      ctx.restore();
+    };
+
+    // Draw dark pills for C octave references (skipping any within ±1 semitone of range extremes to prevent overlap)
+    for (let midi = maxMidi; midi >= minMidi; midi--) {
+      if (((midi % 12) + 12) % 12 !== 0) continue;
+      if (
+        !payload.isEmpty &&
+        (Math.abs(midi - payload.songMaxMidi) <= 1 || Math.abs(midi - payload.songMinMidi) <= 1)
+      ) {
+        continue;
+      }
+      const r = midiRects.get(midi);
+      if (r) drawKeyboardPill(midi, r.centerY, false);
+    }
+
+    // Draw highlighted dark pills for song range extremes
+    if (!payload.isEmpty && highRect && lowRect) {
+      drawKeyboardPill(payload.songMaxMidi, highRect.centerY, true);
+      if (payload.songMinMidi !== payload.songMaxMidi) {
+        drawKeyboardPill(payload.songMinMidi, lowRect.centerY, true);
       }
     }
 
@@ -291,22 +286,23 @@ export class PianoRollRenderer implements IScoreRenderer {
           }
           ctx.stroke();
 
-          // Print note name inside wide bars (> 26px) in English or Jianpu format (SPEC 3.2.D + CHG-006)
+          // Print note name inside wide bars (> 26px) in English or Jianpu format (SPEC 3.2.D + CHG-006/017)
           if (nw > 26 && noteBarH >= 9 && !slice.isGhost && !slice.tiedFromPrev) {
-            const fontSize = Math.max(8, Math.min(10.5, noteBarH * 0.68));
             const labelColor = slice.isRap ? theme.textPrimary : '#0B1320';
             if (payload.lineLabelMode === 'jianpu' && !slice.isRap) {
+              const jpFont = Math.max(7, Math.min(9.5, noteBarH * 0.46));
               drawJianpuPitchText(
                 ctx,
-                nx1 + 4,
-                r.centerY + 0.5,
+                nx1 + 5,
+                r.centerY,
                 slice.noteName,
                 labelColor,
-                fontSize,
+                jpFont,
                 'left'
               );
             } else {
-              ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+              const engFont = Math.max(8, Math.min(10.5, noteBarH * 0.68));
+              ctx.font = `700 ${engFont}px ui-monospace, SFMono-Regular, Menlo, monospace`;
               ctx.fillStyle = labelColor;
               ctx.textAlign = 'left';
               ctx.textBaseline = 'middle';
