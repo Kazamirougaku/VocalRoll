@@ -14,6 +14,7 @@ import {
   desaturateColor,
   drawJianpuPitchText,
   drawMeasureHeaderBar,
+  drawNoteJianpuExternalDots,
   drawRoundedRect,
   drawUnifiedLyricBand,
   getNoteBaseFill,
@@ -519,6 +520,7 @@ export class StaffRenderer implements IScoreRenderer {
 
           const fillColor = getNoteBaseFill(slice, theme);
           const borderColor = getNoteBorderColor(slice, theme);
+          let accTopClearance = 0;
 
           ctx.save();
           if (slice.tiedFromPrev) {
@@ -575,19 +577,34 @@ export class StaffRenderer implements IScoreRenderer {
               ctx.stroke();
             }
 
-            // Centered pitch label inside square note head (English or Jianpu, CHG-014)
+            // Centered pitch label inside square note head (CHG-014, CHG-024):
+            // In Jianpu mode, draw large lyric-sized digit inside head & bright dots outside above/below!
             if (!slice.isGhost && headW >= 11 && barH >= 11) {
               const labelColor = slice.isRap ? theme.textPrimary : '#0B1320';
               const centerX = nx1 + headW / 2;
               const centerY = r.centerY + 0.5;
 
               if (payload.lineLabelMode === 'jianpu' && !slice.isRap) {
-                const jpFont = Math.max(7.5, Math.min(10, Math.min(headW, barH) * 0.4));
-                drawJianpuPitchText(ctx, centerX, centerY, slice.noteName, labelColor, jpFont, 'center');
+                const targetFont = Math.min(14, barH * 0.72);
+                const dotRes = drawNoteJianpuExternalDots(ctx, {
+                  x: centerX,
+                  noteTopY: ny,
+                  noteBottomY: ny + barH,
+                  maxWidth: Math.max(8, headW - 3),
+                  noteName: slice.noteName,
+                  digitColor: labelColor,
+                  dotColor: theme.noteBorder,
+                  dotOutlineColor: theme.outerBackground,
+                  fontSize: targetFont,
+                  align: 'center',
+                  clipTopY: gridTopY,
+                  clipBottomY: gridBottomY,
+                });
+                accTopClearance = dotRes.topDotClearance;
               } else {
                 const textLen = slice.noteName.length;
-                const widthScale = textLen >= 3 ? 0.36 : 0.44;
-                const engFont = Math.max(7.5, Math.min(11, Math.min(headW * widthScale, barH * 0.46)));
+                const widthScale = textLen >= 3 ? 0.4 : 0.48;
+                const engFont = Math.max(8, Math.min(12.5, Math.min(headW * widthScale, barH * 0.52)));
                 ctx.font = `700 ${engFont}px ui-monospace, SFMono-Regular, Menlo, monospace`;
                 ctx.fillStyle = labelColor;
                 ctx.textAlign = 'center';
@@ -598,7 +615,7 @@ export class StaffRenderer implements IScoreRenderer {
           }
           ctx.restore();
 
-          // Temporary accidental placed ABOVE the notehead (CHG-019) to never crowd notehead text or barlines
+          // Temporary accidental placed ABOVE the notehead AND above any upper Jianpu dots (CHG-019, CHG-025)
           if (slice.accidental !== 'none' && !slice.isGhost && !slice.isRap && !slice.tiedFromPrev) {
             const sym = accidentalKindToSymbol(slice.accidental);
             if (sym) {
@@ -612,7 +629,7 @@ export class StaffRenderer implements IScoreRenderer {
                 gridLeftX + 1,
                 Math.min(gridRightX - pillW - 1, nx1 + headW / 2 - pillW / 2)
               );
-              const pillY = Math.max(gridTopY + 1, ny - pillH - 2);
+              const pillY = Math.max(gridTopY + 1, ny - accTopClearance - pillH - 2);
 
               ctx.fillStyle = theme.lyricPillBackground;
               drawRoundedRect(ctx, pillX, pillY, pillW, pillH, 3);

@@ -563,3 +563,139 @@ export function drawJianpuPitchText(
   return totalW;
 }
 
+export interface ExternalJianpuDrawResult {
+  /** Extra vertical pixels occupied above noteTopY by upper octave dots (0 if none) */
+  topDotClearance: number;
+  /** Extra vertical pixels occupied below noteBottomY by lower octave dots (0 if none) */
+  bottomDotClearance: number;
+}
+
+/**
+ * Draw a large, uncompressed Jianpu pitch label inside a note bar/square head,
+ * placing high octave dots OUTSIDE ABOVE the note top edge and low octave dots
+ * OUTSIDE BELOW the note bottom edge in a high-contrast light color with dark outline
+ * so dots never blend into dark backgrounds or squeeze the digit (CHG-024, CHG-025).
+ */
+export function drawNoteJianpuExternalDots(
+  ctx: CanvasRenderingContext2D,
+  options: {
+    x: number;
+    noteTopY: number;
+    noteBottomY: number;
+    maxWidth: number;
+    noteName: string;
+    digitColor: string;
+    dotColor: string;
+    dotOutlineColor: string;
+    fontSize: number;
+    align: 'left' | 'center';
+    clipTopY?: number;
+    clipBottomY?: number;
+  }
+): ExternalJianpuDrawResult {
+  const {
+    x,
+    noteTopY,
+    noteBottomY,
+    maxWidth,
+    noteName,
+    digitColor,
+    dotColor,
+    dotOutlineColor,
+    fontSize,
+    align,
+    clipTopY = 0,
+    clipBottomY = Number.POSITIVE_INFINITY,
+  } = options;
+
+  const parsed = parseNoteNameToJianpu(noteName);
+  const centerY = (noteTopY + noteBottomY) / 2 + 0.5;
+
+  ctx.save();
+  ctx.textBaseline = 'middle';
+
+  if (!parsed) {
+    ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.fillStyle = digitColor;
+    ctx.textAlign = align;
+    ctx.fillText(noteName, x, centerY, Math.max(6, maxWidth));
+    ctx.restore();
+    return { topDotClearance: 0, bottomDotClearance: 0 };
+  }
+
+  // Fit font smoothly inside narrow/compressed boxes while targeting lyric size (up to 14px)
+  const accScale = 0.82;
+  let fittedSize = fontSize;
+  const measurePair = (sz: number) => {
+    ctx.font = `700 ${sz}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    const dw = ctx.measureText(parsed.digit).width;
+    let aw = 0;
+    if (parsed.accidental) {
+      ctx.font = `700 ${Math.max(8, sz * accScale)}px "Segoe UI Symbol", "Noto Music", sans-serif`;
+      aw = ctx.measureText(parsed.accidental).width;
+    }
+    return { dw, aw, tw: dw + aw };
+  };
+
+  let metrics = measurePair(fittedSize);
+  if (maxWidth > 0 && metrics.tw > maxWidth) {
+    fittedSize = Math.max(8, fittedSize * (maxWidth / metrics.tw));
+    metrics = measurePair(fittedSize);
+  }
+
+  const startX = align === 'center' ? x - metrics.tw / 2 : x;
+
+  // Draw accidental + large crisp digit inside the note
+  ctx.fillStyle = digitColor;
+  ctx.textAlign = 'left';
+  if (parsed.accidental) {
+    ctx.font = `700 ${Math.max(8, fittedSize * accScale)}px "Segoe UI Symbol", "Noto Music", sans-serif`;
+    ctx.fillText(parsed.accidental, startX, centerY - 0.5);
+  }
+  const digitX = startX + metrics.aw;
+  ctx.font = `700 ${fittedSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.fillText(parsed.digit, digitX, centerY);
+
+  // Draw bright high-contrast octave dots OUTSIDE the note bar (above for high, below for low)
+  const digitCenterX = digitX + metrics.dw / 2;
+  const absOct = Math.min(3, Math.abs(parsed.octDiff));
+  const dotR = 2.1;
+  const dotGap = 3.0;
+  const dotSpacing = 5.4;
+
+  let topDotClearance = 0;
+  let bottomDotClearance = 0;
+
+  if (absOct > 0) {
+    ctx.fillStyle = dotColor;
+    ctx.strokeStyle = dotOutlineColor;
+    ctx.lineWidth = 1.25;
+
+    if (parsed.octDiff > 0) {
+      for (let i = 0; i < absOct; i++) {
+        const dy = Math.max(clipTopY + dotR + 0.5, noteTopY - dotGap - dotR - i * dotSpacing);
+        ctx.beginPath();
+        ctx.arc(digitCenterX, dy, dotR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fill();
+      }
+      topDotClearance = dotGap + (absOct - 1) * dotSpacing + dotR * 2 + 2;
+    } else {
+      for (let i = 0; i < absOct; i++) {
+        const dy = Math.min(
+          clipBottomY - dotR - 0.5,
+          noteBottomY + dotGap + dotR + i * dotSpacing
+        );
+        ctx.beginPath();
+        ctx.arc(digitCenterX, dy, dotR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fill();
+      }
+      bottomDotClearance = dotGap + (absOct - 1) * dotSpacing + dotR * 2 + 2;
+    }
+  }
+
+  ctx.restore();
+  return { topDotClearance, bottomDotClearance };
+}
+

@@ -161,6 +161,26 @@
   - 新增輕量離線快取 Service Worker（`public/sw.js`），預快取核心靜態資源、`SignalsmithStretch.mjs` 與 `micProcessor.worklet.js`，HTML 採 Network-First（線上自動更新）、靜態資源採快取更新策略，支援無網路離線啟動練唱。
   - 於 `src/main.tsx` 正式環境（`import.meta.env.PROD`）自動註冊 Service Worker，不干擾開發期 HMR。
 
+## CHG-024：音符簡譜數字放大至歌詞同級（最高 14px），高低音圓點移至音符外側並採高對比亮色
+- **日期**：2026-12-17
+- **影響範圍**：`src/renderers/IScoreRenderer.ts`、`src/renderers/pianoRollRenderer.ts`、`src/renderers/staffRenderer.ts`
+- **變更內容**：
+  - 於 MIDI 編輯器與五線譜模式之音符內部僅繪製簡譜數字（與升降記號），不再壓縮高低音點於音符框內，使數字字級可放大至與主歌詞相同大小（最高 `14px`，並於窄框自動微調防溢位）。
+  - 高音點（`octDiff > 0`）改繪於音符頂緣正上方、低音點（`octDiff < 0`）改繪於音符底緣正下方，圓點採用高對比主題亮色（`noteBorder`）搭配暗色細描邊，確保在深色底紋、主音底條與譜線上皆清晰可見不融底。
+
+## CHG-025：五線譜臨時升降／還原記號自動避開音符上方簡譜高音點
+- **日期**：2026-12-17
+- **影響範圍**：`src/renderers/staffRenderer.ts`
+- **變更內容**：
+  - 五線譜模式處於簡譜顯示且該音符具有上方高音圓點時，臨時升降／還原記號膠囊自動依圓點層數向上位移至高音點正上方，確保記號與點點絕不重疊打架。
+
+## CHG-026：Top Bar `[五線譜 | MIDI 編輯器]` 改為全範圍點擊 Toggle 切換
+- **日期**：2026-12-17
+- **影響範圍**：`SPEC_v01.md` §2.2、`src/ui/left/KeyControlHeader.tsx`
+- **變更內容**：
+  - 比照 `[英文 C4 | 簡譜 1]`（`CHG-015`），將最右側 `[五線譜 | MIDI 編輯器]` 亦改為單一整塊可點擊切換之 Toggle 控制項，點擊範圍內任意處即可直接切換視圖模式。
+
+
 
 
 

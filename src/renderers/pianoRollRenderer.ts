@@ -12,6 +12,7 @@ import {
   desaturateColor,
   drawJianpuPitchText,
   drawMeasureHeaderBar,
+  drawNoteJianpuExternalDots,
   drawRoundedRect,
   drawUnifiedLyricBand,
   getNoteBaseFill,
@@ -321,22 +322,27 @@ export class PianoRollRenderer implements IScoreRenderer {
           }
           ctx.stroke();
 
-          // Print note name inside wide bars (> 26px) in English or Jianpu format (SPEC 3.2.D + CHG-006/017/022)
-          if (nw > 26 && noteBarH >= 8 && !slice.isGhost && !slice.tiedFromPrev) {
+          // Print note name inside wide bars (> 20px) in English or lyric-sized Jianpu + external dots (CHG-024)
+          if (nw > 20 && noteBarH >= 8 && !slice.isGhost && !slice.tiedFromPrev) {
             const labelColor = slice.isRap ? theme.textPrimary : '#0B1320';
             if (payload.lineLabelMode === 'jianpu' && !slice.isRap) {
-              const jpFont = Math.max(7.5, Math.min(10.5, noteBarH * 0.54));
-              drawJianpuPitchText(
-                ctx,
-                nx1 + 5,
-                r.centerY,
-                slice.noteName,
-                labelColor,
-                jpFont,
-                'left'
-              );
+              const targetFont = Math.min(14, Math.max(10, noteBarH * 0.88));
+              drawNoteJianpuExternalDots(ctx, {
+                x: nx1 + 5,
+                noteTopY: ny,
+                noteBottomY: ny + noteBarH,
+                maxWidth: Math.max(8, nw - 8),
+                noteName: slice.noteName,
+                digitColor: labelColor,
+                dotColor: theme.noteBorder,
+                dotOutlineColor: theme.outerBackground,
+                fontSize: targetFont,
+                align: 'left',
+                clipTopY: gridTopY,
+                clipBottomY: gridBottomY,
+              });
             } else {
-              const engFont = Math.max(8.5, Math.min(11, noteBarH * 0.72));
+              const engFont = Math.max(9, Math.min(14, noteBarH * 0.82));
               ctx.font = `700 ${engFont}px ui-monospace, SFMono-Regular, Menlo, monospace`;
               ctx.fillStyle = labelColor;
               ctx.textAlign = 'left';

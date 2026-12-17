@@ -126,22 +126,22 @@ export function KeyControlHeader() {
           </span>
         </button>
 
-        <div className="segmented" role="group" aria-label="視圖模式">
-          <button
-            type="button"
-            className={state.viewMode === 'staff' ? 'is-selected' : ''}
-            onClick={() => studioStore.setViewMode('staff')}
-          >
-            五線譜
-          </button>
-          <button
-            type="button"
-            className={state.viewMode === 'pianoRoll' ? 'is-selected' : ''}
-            onClick={() => studioStore.setViewMode('pianoRoll')}
-          >
+        <button
+          type="button"
+          className="segmented segmented-toggle"
+          role="switch"
+          aria-checked={state.viewMode === 'pianoRoll'}
+          aria-label="切換視圖模式（五線譜 / MIDI 編輯器）"
+          title="點擊任意處切換五線譜 / MIDI 編輯器"
+          onClick={() =>
+            studioStore.setViewMode(state.viewMode === 'staff' ? 'pianoRoll' : 'staff')
+          }
+        >
+          <span className={state.viewMode === 'staff' ? 'is-selected' : ''}>五線譜</span>
+          <span className={state.viewMode === 'pianoRoll' ? 'is-selected' : ''}>
             MIDI 編輯器
-          </button>
-        </div>
+          </span>
+        </button>
       </div>
     </header>
   );
