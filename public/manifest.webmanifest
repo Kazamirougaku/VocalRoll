@@ -1,7 +1,7 @@
 {
-  "name": "SingingStudio — VocalRoll 互動式練唱工作站",
+  "name": "VocalRoll 練唱工作站",
   "short_name": "VocalRoll",
-  "description": "互動式視唱與練唱工作站：古典五線譜、MIDI 編輯器、即時音準偵測與變調伴奏。",
+  "description": "VocalRoll 練唱工作站 — 互動式視唱與練唱工具：古典五線譜、MIDI 編輯器、即時音準偵測與變調伴奏。",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

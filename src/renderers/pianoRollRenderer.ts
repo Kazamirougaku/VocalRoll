@@ -192,12 +192,14 @@ export class PianoRollRenderer implements IScoreRenderer {
       const isBlack = BLACK_KEY_PCS.has(pc);
 
       // Key fill (white vs dark black key — plain right-side C text removed to avoid duplication, CHG-017)
-      ctx.fillStyle = isBlack ? '#111827' : '#CBD5E1';
+      ctx.fillStyle = isBlack
+        ? (theme.isLight ? '#3B2E24' : '#111827')
+        : (theme.isLight ? '#FFFDF9' : '#CBD5E1');
       ctx.fillRect(keyX, r.top + 0.5, keyW - 1, Math.max(1, r.height - 1));
 
       if (isBlack) {
         // Subtle 3D bevel on black key
-        ctx.fillStyle = '#1F2937';
+        ctx.fillStyle = theme.isLight ? '#4E3E31' : '#1F2937';
         ctx.fillRect(keyX, r.top + 1, Math.max(4, keyW * 0.65), Math.max(1, r.height - 2));
       }
     }
@@ -324,7 +326,9 @@ export class PianoRollRenderer implements IScoreRenderer {
 
           // Print note name inside wide bars (> 20px) in English or lyric-sized Jianpu + external dots (CHG-024)
           if (nw > 20 && noteBarH >= 8 && !slice.isGhost && !slice.tiedFromPrev) {
-            const labelColor = slice.isRap ? theme.textPrimary : '#0B1320';
+            const labelColor = slice.isRap
+              ? theme.textPrimary
+              : (theme.noteTextColor ?? '#0B1320');
             if (payload.lineLabelMode === 'jianpu' && !slice.isRap) {
               const targetFont = Math.min(14, Math.max(10, noteBarH * 0.88));
               drawNoteJianpuExternalDots(ctx, {

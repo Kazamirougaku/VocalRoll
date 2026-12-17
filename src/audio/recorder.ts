@@ -98,7 +98,7 @@ export class VocalRecorder {
 
   exportMasterWav(songTitle: string): boolean {
     if (this.masterLengthSamples === 0) return false;
-    const safeTitle = (songTitle || 'SingingStudio').replace(/[\\/:*?"<>|]/g, '_');
+    const safeTitle = (songTitle || 'VocalRoll').replace(/[\\/:*?"<>|]/g, '_');
     const wavBlob = encodeMonoWav16(
       this.masterBuffer.subarray(0, this.masterLengthSamples),
       this.sampleRate

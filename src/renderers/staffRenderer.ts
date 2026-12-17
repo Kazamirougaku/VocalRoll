@@ -580,7 +580,9 @@ export class StaffRenderer implements IScoreRenderer {
             // Centered pitch label inside square note head (CHG-014, CHG-024):
             // In Jianpu mode, draw large lyric-sized digit inside head & bright dots outside above/below!
             if (!slice.isGhost && headW >= 11 && barH >= 11) {
-              const labelColor = slice.isRap ? theme.textPrimary : '#0B1320';
+              const labelColor = slice.isRap
+                ? theme.textPrimary
+                : (theme.noteTextColor ?? '#0B1320');
               const centerX = nx1 + headW / 2;
               const centerY = r.centerY + 0.5;
 

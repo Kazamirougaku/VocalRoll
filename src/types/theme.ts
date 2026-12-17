@@ -2,6 +2,7 @@ import type { PitchStep } from './song';
 
 export type ThemeId =
   | 'midnight'
+  | 'daylight'
   | 'spring'
   | 'summer'
   | 'autumn'
@@ -11,11 +12,13 @@ export type ThemeId =
 export interface ThemePalette {
   id: ThemeId;
   label: string;
+  isLight?: boolean;
   outerBackground: string;
   panelBackground: string;
   cardBackground: string;
   borderColor: string;
   accentColor: string;
+  accentContrastText?: string;
   textPrimary: string;
   textMuted: string;
   activeRowBackground: string;
@@ -30,6 +33,7 @@ export interface ThemePalette {
   keySigSymbolColor: string;
   noteFill: string;
   noteBorder: string;
+  noteTextColor?: string;
   rapNoteFill: string;
   rapNoteBorder: string;
   accidentalColor: string;
@@ -88,6 +92,43 @@ export const THEME_PALETTES: Record<ThemeId, ThemePalette> = {
     pitchAccurateColor: '#22C55E',
     pitchHighColor: '#FB7185',
     pitchLowColor: '#60A5FA',
+  },
+  daylight: {
+    id: 'daylight',
+    label: '白日',
+    isLight: true,
+    outerBackground: '#EAE0CE',
+    panelBackground: '#F4ECE0',
+    cardBackground: '#FAF6EE',
+    borderColor: '#D1BFA3',
+    accentColor: '#B45309',
+    accentContrastText: '#FFFDF9',
+    textPrimary: '#2B1F16',
+    textMuted: '#6D5A47',
+    activeRowBackground: '#FFFDF9',
+    inactiveRowBackground: '#EFE6D5',
+    spaceTrackBackground: '#FAF5EB',
+    lineTrackBackground: '#EFE4D1',
+    tonicHighlightBackground: '#E5C494',
+    staffLineColor: '#8B7255',
+    barlineColor: '#7A6145',
+    beatLineColor: '#DFD2BD',
+    keySigColumnBackground: '#F2E9D8',
+    keySigSymbolColor: '#3B2A1C',
+    noteFill: '#C26728',
+    noteBorder: '#5C2B0E',
+    noteTextColor: '#FFFDF9',
+    rapNoteFill: 'rgba(139,114,85,0.22)',
+    rapNoteBorder: '#6D5A47',
+    accidentalColor: '#B91C1C',
+    tieColor: '#9A4B16',
+    lyricTextColor: '#231810',
+    rubyTextColor: '#8C4414',
+    lyricPillBackground: 'rgba(255,252,245,0.90)',
+    scanlineColor: '#D97706',
+    pitchAccurateColor: '#15803D',
+    pitchHighColor: '#DC2626',
+    pitchLowColor: '#2563EB',
   },
   spring: {
     id: 'spring',
@@ -264,6 +305,7 @@ export const THEME_PALETTES: Record<ThemeId, ThemePalette> = {
 
 export const THEME_LIST: ThemePalette[] = [
   THEME_PALETTES.midnight,
+  THEME_PALETTES.daylight,
   THEME_PALETTES.spring,
   THEME_PALETTES.summer,
   THEME_PALETTES.autumn,

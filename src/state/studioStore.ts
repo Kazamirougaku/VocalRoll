@@ -573,7 +573,7 @@ class StudioStore {
     const project = this.state.project;
     if (!project) return;
     const jsonText = exportProjectToJsonV11(project);
-    const safeTitle = (project.meta.title || 'SingingStudio').replace(/[\\/:*?"<>|]/g, '_');
+    const safeTitle = (project.meta.title || 'VocalRoll').replace(/[\\/:*?"<>|]/g, '_');
     downloadTextFile(jsonText, `${safeTitle}.json`, 'application/json;charset=utf-8');
   }
 
@@ -743,7 +743,7 @@ class StudioStore {
   }
 
   exportRecordingWav(): void {
-    const title = this.state.project?.meta.title || 'SingingStudio';
+    const title = this.state.project?.meta.title || 'VocalRoll';
     const ok = audioEngine.exportRecordingWav(title);
     if (!ok) {
       this.showAlert('尚無錄音內容', '目前尚未錄製任何人聲，無法匯出 WAV。', undefined, 'info');

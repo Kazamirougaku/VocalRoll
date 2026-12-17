@@ -187,6 +187,20 @@
   - 於右側第 3 張卡片「播放控制與跳轉」最下方（小節／樂句切換下方）新增「播放速度」控制區，支援 `25%～200%`（`0.25x～2.0x`）調整，具備連續滑桿（5% 刻度）與 6 顆快速預設鈕（`25% / 50% / 75% / 100% / 150% / 200%`）。
   - 音訊引擎採變速不變調同步：`SignalsmithStretch` 伴奏、`Lookahead` 提示音／響板、錄音回放與 60fps 掃描線皆依 `playbackRate` 同步縮放時間軸並維持原音高；播放中調整速度即時無縫重排；錄音功能於非 100% 速度時提醒切回原速以確保人聲時間軸精度。
 
+## CHG-028：新增「白日（白色＋淺棕牛皮紙）」佈景主題
+- **日期**：2026-12-17
+- **影響範圍**：`SPEC_v01.md` §2.4、§7、`src/types/theme.ts`、`src/App.tsx`、`src/styles/layout.css`、`src/styles/controls.css`、`src/renderers/staffRenderer.ts`、`src/renderers/pianoRollRenderer.ts`
+- **變更內容**：
+  - 於佈景主題選單的「深夜 (預設)」與「春櫻」之間新增第 7 套亮色主題 **「白日」（`daylight`）**，以象牙白與淺棕色牛皮紙為底色、深棕墨字與暖琥珀紅褐音符為主色系。
+  - 補齊淺色模式專用對比色 CSS 變數（按鈕反白字色、狀態角標底色、轉調高亮字色、危險按鈕字色與音符內字色），確保亮／暗主題切換皆清晰易讀。
+
+## CHG-029：網頁標題與 PWA 應用程式名稱更名為「VocalRoll 練唱工作站」
+- **日期**：2026-12-17
+- **影響範圍**：`index.html`、`public/manifest.webmanifest`、`src/audio/recorder.ts`、`src/state/studioStore.ts`
+- **變更內容**：
+  - 移除原標題中之「SingingStudio」與「v2.0」，統一更名為 **「VocalRoll 練唱工作站」**（PWA `short_name` 維持 `VocalRoll`）。
+
+
 
 
 
