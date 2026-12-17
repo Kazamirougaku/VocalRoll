@@ -21,8 +21,8 @@ import {
   tickToMeasureX,
 } from './IScoreRenderer';
 
-const TREBLE_LINES = [2, 4, 6, 8, 10] as const; // E4, G4, B4, D5, F5
-const BASS_LINES = [-10, -8, -6, -4, -2] as const; // G2, B2, D3, F3, A3
+const TREBLE_LINE_SET = new Set<number>([2, 4, 6, 8, 10]); // E4, G4, B4, D5, F5
+const BASS_LINE_SET = new Set<number>([-10, -8, -6, -4, -2]); // G2, B2, D3, F3, A3
 
 const STEP_TO_JIANPU: Record<string, string> = {
   C: '1',
@@ -173,34 +173,28 @@ export class StaffRenderer implements IScoreRenderer {
       payload.songMaxStep
     );
 
-    // Dynamic visible diatonic step cropping based on song range (CHG-002):
-    // Mirrors Piano Roll cropping so notes retain comfortable equal height H
-    // instead of forcing full treble+bass range when the song only touches C4.
-    let visMinStep: number;
-    let visMaxStep: number;
+    // Dynamic visible diatonic step cropping based on song range (CHG-002),
+    // then expand upward & downward to fill the entire remaining staff area (CHG-010).
+    let baseMinStep: number;
+    let baseMaxStep: number;
     if (payload.isEmpty) {
-      visMinStep = 1; // D4
-      visMaxStep = 11; // G5 (shows full treble staff when idle)
+      baseMinStep = 1; // D4
+      baseMaxStep = 11; // G5
     } else {
-      visMinStep = payload.songMinStep - 2;
-      visMaxStep = payload.songMaxStep + 2;
+      baseMinStep = payload.songMinStep - 2;
+      baseMaxStep = payload.songMaxStep + 2;
       const minSpan = 11;
-      while (visMaxStep - visMinStep + 1 < minSpan) {
-        visMaxStep += 1;
-        if (visMaxStep - visMinStep + 1 < minSpan) {
-          visMinStep -= 1;
+      while (baseMaxStep - baseMinStep + 1 < minSpan) {
+        baseMaxStep += 1;
+        if (baseMaxStep - baseMinStep + 1 < minSpan) {
+          baseMinStep -= 1;
         }
       }
     }
 
-    const showC4Dashed =
-      (0 >= visMinStep && 0 <= visMaxStep) ||
-      lyricZone.kind === 'c4-below-treble' ||
-      lyricZone.kind === 'c4-above-bass';
-
-    if (showC4Dashed) {
-      visMinStep = Math.min(visMinStep, 0);
-      visMaxStep = Math.max(visMaxStep, 0);
+    if (lyricZone.kind === 'c4-below-treble' || lyricZone.kind === 'c4-above-bass') {
+      baseMinStep = Math.min(baseMinStep, 0);
+      baseMaxStep = Math.max(baseMaxStep, 0);
     }
 
     // Partition vertical space between header, staff area, and unified lyric band
@@ -218,25 +212,39 @@ export class StaffRenderer implements IScoreRenderer {
     }
 
     const staffAreaH = Math.max(48, staffAreaBottom - staffAreaTop);
-    const totalVisibleSteps = Math.max(1, visMaxStep - visMinStep + 1);
+    const baseVisibleSteps = Math.max(1, baseMaxStep - baseMinStep + 1);
 
     // Core geometry formula (CHG-009):
     // Distance between two adjacent staff lines = H (1 note height)
     // => 1 StaffStep (line -> space or space -> line) = stepSpacing = H / 2
-    // => Total vertical span of note bars = (totalVisibleSteps + 1) * stepSpacing
-    const stepSpacing = Math.max(4.5, Math.min(10.5, staffAreaH / (totalVisibleSteps + 1)));
+    const stepSpacing = Math.max(4.5, Math.min(10.5, staffAreaH / (baseVisibleSteps + 1)));
     const H = stepSpacing * 2;
-    const totalStaffH = (totalVisibleSteps + 1) * stepSpacing;
-    const gridTopY = staffAreaTop + (staffAreaH - totalStaffH) / 2;
-    const gridBottomY = gridTopY + totalStaffH;
+
+    // Anchor song's natural center to the vertical midpoint of staffArea,
+    // then expand visMaxStep / visMinStep to fill all remaining vertical space (CHG-010).
+    const baseMidStep = (baseMinStep + baseMaxStep) / 2;
+    const areaMidY = staffAreaTop + staffAreaH / 2;
+    const stepToCenterY = (step: number) => areaMidY - (step - baseMidStep) * stepSpacing;
+
+    let visMaxStep = baseMaxStep;
+    while (stepToCenterY(visMaxStep + 1) - stepSpacing * 0.5 >= staffAreaTop) {
+      visMaxStep += 1;
+    }
+    let visMinStep = baseMinStep;
+    while (stepToCenterY(visMinStep - 1) + stepSpacing * 0.5 <= staffAreaBottom) {
+      visMinStep -= 1;
+    }
+
+    const gridTopY = Math.max(staffAreaTop, stepToCenterY(visMaxStep) - stepSpacing);
+    const gridBottomY = Math.min(staffAreaBottom, stepToCenterY(visMinStep) + stepSpacing);
+    const totalStaffH = Math.max(1, gridBottomY - gridTopY);
 
     // Build exact step -> Y geometry map:
     // Each step's band [top..bottom] has exact note height H centered at centerY,
-    // so space notes (e.g. D4) exactly fill C4..E4, and line notes (e.g. E4) span ±H/2 around E4!
+    // so space notes (e.g. D4) exactly fill C4..E4, and line notes (e.g. E4) span ±H/2 around E4.
     const stepRects = new Map<number, PitchBandRect>();
     for (let step = visMaxStep; step >= visMinStep; step--) {
-      const idxFromTop = visMaxStep - step;
-      const centerY = gridTopY + stepSpacing + idxFromTop * stepSpacing;
+      const centerY = stepToCenterY(step);
       stepRects.set(step, {
         top: centerY - H / 2,
         bottom: centerY + H / 2,
@@ -270,7 +278,12 @@ export class StaffRenderer implements IScoreRenderer {
     ctx.lineTo(LABEL_COL_W + 0.5, height);
     ctx.stroke();
 
-    // 2a. Neutral alternating track backdrop (space bands between staff lines + pickup dimming)
+    // 2a. Neutral alternating track backdrop (clipped cleanly to gridTopY..gridBottomY)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(LABEL_COL_W, gridTopY, KEY_COL_W + gridW, totalStaffH);
+    ctx.clip();
+
     if (measureLayouts.length === 0) {
       ctx.fillStyle = hexWithAlpha(theme.spaceTrackBackground, 0.45);
       ctx.fillRect(LABEL_COL_W, gridTopY, KEY_COL_W + gridW, totalStaffH);
@@ -316,6 +329,7 @@ export class StaffRenderer implements IScoreRenderer {
         }
       }
     }
+    ctx.restore();
 
     // 3. Draw vertical beat lines & barlines
     ctx.save();
@@ -382,43 +396,34 @@ export class StaffRenderer implements IScoreRenderer {
     ctx.stroke();
     ctx.restore();
 
-    // 4. Draw classical Treble & Bass staff lines that fall inside the dynamically cropped range (CHG-002)
-    const drawnStaffLines: number[] = [];
+    // 4. Draw full-height staff lines across all visible even steps (CHG-010):
+    // - Treble (E4..F5) & Bass (G2..A3) => solid lines
+    // - C4 (step 0) => accented dashed line
+    // - All outer steps above F5 or below G2 => dashed extension lines
+    const drawnSolidLines: number[] = [];
+    const drawnDashedOuterLines: number[] = [];
+    let hasVisibleC4 = false;
+
     ctx.save();
-    ctx.strokeStyle = theme.staffLineColor;
-    ctx.lineWidth = 1.15;
-
-    for (const step of TREBLE_LINES) {
+    for (let step = visMaxStep; step >= visMinStep; step--) {
+      if (Math.abs(step) % 2 !== 0) continue;
       const r = stepRects.get(step);
-      if (r) {
-        const y = Math.round(r.centerY) + 0.5;
-        ctx.beginPath();
-        ctx.moveTo(LABEL_COL_W, y);
-        ctx.lineTo(gridRightX, y);
-        ctx.stroke();
-        drawnStaffLines.push(step);
-      }
-    }
+      if (!r) continue;
+      const y = Math.round(r.centerY) + 0.5;
 
-    for (const step of BASS_LINES) {
-      const r = stepRects.get(step);
-      if (r) {
-        const y = Math.round(r.centerY) + 0.5;
-        ctx.beginPath();
-        ctx.moveTo(LABEL_COL_W, y);
-        ctx.lineTo(gridRightX, y);
-        ctx.stroke();
-        drawnStaffLines.push(step);
-      }
-    }
-
-    // C4 dashed horizontal anchor line across full grid when visible
-    if (showC4Dashed) {
-      const r = stepRects.get(0);
-      if (r) {
-        const y = Math.round(r.centerY) + 0.5;
+      if (TREBLE_LINE_SET.has(step) || BASS_LINE_SET.has(step)) {
         ctx.save();
-        ctx.strokeStyle = hexWithAlpha(theme.accentColor, 0.65);
+        ctx.strokeStyle = theme.staffLineColor;
+        ctx.lineWidth = 1.15;
+        ctx.beginPath();
+        ctx.moveTo(LABEL_COL_W, y);
+        ctx.lineTo(gridRightX, y);
+        ctx.stroke();
+        ctx.restore();
+        drawnSolidLines.push(step);
+      } else if (step === 0) {
+        ctx.save();
+        ctx.strokeStyle = hexWithAlpha(theme.accentColor, 0.72);
         ctx.lineWidth = 1.15;
         ctx.setLineDash([6, 5]);
         ctx.beginPath();
@@ -426,13 +431,25 @@ export class StaffRenderer implements IScoreRenderer {
         ctx.lineTo(gridRightX, y);
         ctx.stroke();
         ctx.restore();
+        hasVisibleC4 = true;
+      } else {
+        ctx.save();
+        ctx.strokeStyle = hexWithAlpha(theme.staffLineColor, 0.62);
+        ctx.lineWidth = 1.05;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.moveTo(LABEL_COL_W, y);
+        ctx.lineTo(gridRightX, y);
+        ctx.stroke();
+        ctx.restore();
+        drawnDashedOuterLines.push(step);
       }
     }
     ctx.restore();
 
     // 5. Left column: Line pitch labels (0..36px) & Single-column key signature (36..58px)
     const labelCenterX = LABEL_COL_W / 2;
-    for (const lineStep of drawnStaffLines) {
+    for (const lineStep of drawnSolidLines) {
       const r = stepRects.get(lineStep);
       if (r) {
         drawPitchLineLabel(
@@ -446,7 +463,21 @@ export class StaffRenderer implements IScoreRenderer {
         );
       }
     }
-    if (showC4Dashed) {
+    for (const lineStep of drawnDashedOuterLines) {
+      const r = stepRects.get(lineStep);
+      if (r) {
+        drawPitchLineLabel(
+          ctx,
+          labelCenterX,
+          r.centerY,
+          lineStep,
+          payload.lineLabelMode,
+          hexWithAlpha(theme.textMuted, 0.72),
+          H
+        );
+      }
+    }
+    if (hasVisibleC4) {
       const r = stepRects.get(0);
       if (r) {
         drawPitchLineLabel(
@@ -490,47 +521,13 @@ export class StaffRenderer implements IScoreRenderer {
     // 6. Bar numbers & tempo markers
     drawMeasureHeaderBar(ctx, measureLayouts, 2, theme);
 
-    // 7. Notes, Ledger Lines, Accidentals, Ties (hidden when maskHidePitch is ON)
+    // 7. Notes (bordered square head + 2/3-alpha borderless tail, CHG-011), Accidentals, Ties
     if (!payload.isEmpty && !payload.maskHidePitch) {
       const barH = Math.max(4, H - 1); // [centerY - H/2 + 0.5, centerY + H/2 - 0.5]
-      const barRadius = Math.min(4, barH / 2);
+      const headRadius = Math.min(2.5, barH / 4);
+      const tailRadius = Math.min(3.5, barH / 3);
 
-      // 7a. Ledger lines (drawn beneath note bars)
-      ctx.save();
-      ctx.strokeStyle = theme.staffLineColor;
-      ctx.lineWidth = 1.25;
-      for (const ml of measureLayouts) {
-        for (const slice of ml.slices) {
-          if (slice.isRap) continue;
-          const nx1 = tickToMeasureX(slice.startTick, ml);
-          const nx2 = Math.max(nx1 + 4, tickToMeasureX(slice.endTick, ml));
-          const lx1 = Math.max(gridLeftX + 1, nx1 - 4);
-          const lx2 = Math.min(gridRightX - 1, nx2 + 4);
-
-          const s = slice.staffStep;
-          const ledgerSteps: number[] = [];
-
-          if (s > 10) {
-            for (let ls = 12; ls <= s; ls += 2) ledgerSteps.push(ls);
-          } else if (s < -10) {
-            for (let ls = -12; ls >= s; ls -= 2) ledgerSteps.push(ls);
-          }
-
-          for (const ls of ledgerSteps) {
-            const lr = stepRects.get(ls);
-            if (lr) {
-              const ly = Math.round(lr.centerY) + 0.5;
-              ctx.beginPath();
-              ctx.moveTo(lx1, ly);
-              ctx.lineTo(lx2, ly);
-              ctx.stroke();
-            }
-          }
-        }
-      }
-      ctx.restore();
-
-      // 7b. Note Bars, Accidentals & Ties
+      // 7a. Note Heads, Duration Tails, Accidentals & Ties
       for (const ml of measureLayouts) {
         for (const slice of ml.slices) {
           const r = stepRects.get(slice.staffStep);
@@ -541,17 +538,53 @@ export class StaffRenderer implements IScoreRenderer {
           const nw = Math.max(4, nx2 - nx1);
           const ny = r.centerY - barH / 2;
 
-          ctx.save();
-          drawRoundedRect(ctx, nx1, ny, nw, barH, barRadius);
-          ctx.fillStyle = getNoteBaseFill(slice, theme);
-          ctx.fill();
+          const fillColor = getNoteBaseFill(slice, theme);
+          const borderColor = getNoteBorderColor(slice, theme);
 
-          ctx.strokeStyle = getNoteBorderColor(slice, theme);
-          ctx.lineWidth = slice.isRap ? 1.2 : 1.0;
-          if (slice.isRap) {
-            ctx.setLineDash([3, 2]);
+          ctx.save();
+          if (slice.tiedFromPrev) {
+            // Tied continuation across barline: seamless 2/3 opacity borderless sustain bar
+            ctx.globalAlpha = 2 / 3;
+            drawRoundedRect(ctx, nx1, ny, nw, barH, tailRadius);
+            ctx.fillStyle = fillColor;
+            ctx.fill();
+          } else {
+            // Bordered square head (compressed to nw when tight) + 2/3 opacity borderless tail (CHG-011)
+            const headW = Math.min(barH, nw);
+            const tailW = nw - headW;
+
+            if (tailW > 0.5) {
+              ctx.save();
+              ctx.globalAlpha = 2 / 3;
+              // Slight 1px left overlap under head square avoids subpixel hairline gap
+              const tx = nx1 + headW - 1;
+              const tw = tailW + 1;
+              const tr = Math.min(tailRadius, tw / 2, barH / 2);
+              ctx.beginPath();
+              ctx.moveTo(tx, ny);
+              ctx.lineTo(tx + tw - tr, ny);
+              ctx.quadraticCurveTo(tx + tw, ny, tx + tw, ny + tr);
+              ctx.lineTo(tx + tw, ny + barH - tr);
+              ctx.quadraticCurveTo(tx + tw, ny + barH, tx + tw - tr, ny + barH);
+              ctx.lineTo(tx, ny + barH);
+              ctx.closePath();
+              ctx.fillStyle = fillColor;
+              ctx.fill();
+              ctx.restore();
+            }
+
+            // Bordered square note head
+            drawRoundedRect(ctx, nx1, ny, headW, barH, Math.min(headRadius, headW / 4));
+            ctx.fillStyle = fillColor;
+            ctx.fill();
+
+            ctx.strokeStyle = borderColor;
+            ctx.lineWidth = slice.isRap ? 1.2 : 1.25;
+            if (slice.isRap) {
+              ctx.setLineDash([3, 2]);
+            }
+            ctx.stroke();
           }
-          ctx.stroke();
           ctx.restore();
 
           // Accidental with pill backdrop right-aligned to nx1 - 2

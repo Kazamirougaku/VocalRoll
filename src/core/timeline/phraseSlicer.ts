@@ -185,9 +185,9 @@ export function buildTrackRenderPayload(
   const phraseEndTick = Math.max(phraseStartTick + 1, phrase.endTick);
 
   // Determine generous diatonic step span for full-octave key signature symbols
-  // covering any dynamically cropped StaffRenderer viewport (CHG-002)
-  const staffMinStep = Math.min(songRange.songMinStep - 6, -12);
-  const staffMaxStep = Math.max(songRange.songMaxStep + 6, 12);
+  // covering any expanded full-height StaffRenderer viewport (CHG-002, CHG-010)
+  const staffMinStep = Math.min(songRange.songMinStep - 16, -24);
+  const staffMaxStep = Math.max(songRange.songMaxStep + 16, 24);
 
   const phraseOrigKey = getKeyAtTick(
     project.keySignatureMap,
