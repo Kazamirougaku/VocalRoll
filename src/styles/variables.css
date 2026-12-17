@@ -1,0 +1,48 @@
+:root {
+  --bg-outer: #0B1320;
+  --bg-panel: #0F1A2C;
+  --bg-card: #15233A;
+  --border-color: #243656;
+  --accent-color: #38BDF8;
+  --text-primary: #F1F5F9;
+  --text-muted: #94A3B8;
+  --bg-row-active: #0E1C31;
+  --bg-row-inactive: #091220;
+  --scanline-color: #FBBF24;
+  --pitch-accurate: #22C55E;
+  --pitch-high: #FB7185;
+  --pitch-low: #60A5FA;
+  --danger-color: #EF4444;
+  --warning-color: #F59E0B;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#root {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  user-select: none;
+  background-color: var(--bg-outer);
+  color: var(--text-primary);
+  font-family: "Noto Sans TC", "Microsoft JhengHei", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select {
+  font-family: inherit;
+  color: inherit;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

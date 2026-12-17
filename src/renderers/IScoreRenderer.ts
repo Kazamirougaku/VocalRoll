@@ -1,0 +1,424 @@
+import type {
+  LyricBox,
+  MeasurePixelLayout,
+  TrackGeometry,
+  TrackRenderPayload,
+  VisualNoteSlice,
+} from '../types/render';
+import { RAINBOW_STEP_COLORS, type ThemePalette } from '../types/theme';
+
+export interface IScoreRenderer {
+  renderStatic(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    payload: TrackRenderPayload,
+    theme: ThemePalette
+  ): TrackGeometry;
+}
+
+/**
+ * Parse a hex color (#RGB / #RRGGBB) or rgb/rgba string and return an opaque desaturated color
+ * (SPEC Section 3.1.D: Ghost uses (0.82, 0.72), pickup measure uses (0.88, 0.78)).
+ */
+export function desaturateColor(
+  color: string,
+  saturationScale: number,
+  lightnessScale: number
+): string {
+  let r = 128;
+  let g = 128;
+  let b = 128;
+
+  const trimmed = color.trim();
+  if (trimmed.startsWith('#')) {
+    const hex = trimmed.slice(1);
+    if (hex.length === 3) {
+      r = parseInt(hex[0] + hex[0], 16);
+      g = parseInt(hex[1] + hex[1], 16);
+      b = parseInt(hex[2] + hex[2], 16);
+    } else if (hex.length >= 6) {
+      r = parseInt(hex.slice(0, 2), 16);
+      g = parseInt(hex.slice(2, 4), 16);
+      b = parseInt(hex.slice(4, 6), 16);
+    }
+  } else {
+    const m = trimmed.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i);
+    if (m) {
+      r = Number(m[1]);
+      g = Number(m[2]);
+      b = Number(m[3]);
+    }
+  }
+
+  // Convert RGB (0..255) to HSL
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const delta = max - min;
+
+  let h = 0;
+  let s = 0;
+  let l = (max + min) / 2;
+
+  if (delta > 1e-6) {
+    s = l > 0.5 ? delta / (2 - max - min) : delta / (max + min);
+    if (max === rn) h = ((gn - bn) / delta + (gn < bn ? 6 : 0)) / 6;
+    else if (max === gn) h = ((bn - rn) / delta + 2) / 6;
+    else h = ((rn - gn) / delta + 4) / 6;
+  }
+
+  // Apply desaturation & darkening (saturationScale=0.82 means reduce saturation strongly: s * (1 - 0.82))
+  s = Math.max(0, Math.min(1, s * (1 - saturationScale)));
+  l = Math.max(0.05, Math.min(0.92, l * lightnessScale));
+
+  const hue2rgb = (p: number, q: number, t: number): number => {
+    let tt = t;
+    if (tt < 0) tt += 1;
+    if (tt > 1) tt -= 1;
+    if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+    if (tt < 1 / 2) return q;
+    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+    return p;
+  };
+
+  let outR: number;
+  let outG: number;
+  let outB: number;
+  if (s === 0) {
+    outR = outG = outB = l;
+  } else {
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    outR = hue2rgb(p, q, h + 1 / 3);
+    outG = hue2rgb(p, q, h);
+    outB = hue2rgb(p, q, h - 1 / 3);
+  }
+
+  return `rgb(${Math.round(outR * 255)}, ${Math.round(outG * 255)}, ${Math.round(outB * 255)})`;
+}
+
+export function hexWithAlpha(hex: string, alpha: number): string {
+  const trimmed = hex.trim();
+  if (!trimmed.startsWith('#')) return trimmed;
+  const raw = trimmed.slice(1);
+  if (raw.length === 6) {
+    const r = parseInt(raw.slice(0, 2), 16);
+    const g = parseInt(raw.slice(2, 4), 16);
+    const b = parseInt(raw.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+  return trimmed;
+}
+
+export function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  radius: number
+): void {
+  const r = Math.min(radius, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+export function getNoteBaseFill(slice: VisualNoteSlice, theme: ThemePalette): string {
+  if (slice.isRap) return theme.rapNoteFill;
+  const base = theme.isRainbowNotes ? RAINBOW_STEP_COLORS[slice.stepLetter] : theme.noteFill;
+  if (slice.isGhost) {
+    return desaturateColor(base, 0.82, 0.72);
+  }
+  return base;
+}
+
+export function getNoteBorderColor(slice: VisualNoteSlice, theme: ThemePalette): string {
+  if (slice.isRap) return theme.rapNoteBorder;
+  if (slice.isGhost) {
+    return desaturateColor(theme.noteBorder, 0.85, 0.68);
+  }
+  return theme.noteBorder;
+}
+
+export interface ComputedMeasureLayout extends MeasurePixelLayout {
+  inlineKeyBlockW: number;
+  inlineKeyBlockSymbols: TrackRenderPayload['measures'][number]['inlineKeyBlockSymbols'];
+  tonicStepMod7: number;
+  tonicPitchClass: number;
+  tempoMarkers: TrackRenderPayload['measures'][number]['tempoMarkers'];
+  numerator: number;
+  denominator: number;
+}
+
+export function computeMeasureLayouts(
+  payload: TrackRenderPayload,
+  gridLeftX: number,
+  gridW: number,
+  useInlineKeyBlocks: boolean
+): ComputedMeasureLayout[] {
+  if (payload.isEmpty || payload.measures.length === 0) return [];
+
+  const totalWeight = payload.measures.reduce(
+    (sum, m) => sum + Math.max(0.1, m.widthWeight),
+    0
+  );
+  const layouts: ComputedMeasureLayout[] = [];
+  let xCursor = gridLeftX;
+
+  for (const m of payload.measures) {
+    const mw = (Math.max(0.1, m.widthWeight) / totalWeight) * gridW;
+    const inlineKeyBlockW =
+      useInlineKeyBlocks && m.inlineKeyBlockSymbols.length > 0
+        ? Math.min(mw * 0.35, 22)
+        : 0;
+    const noteAreaLeft = xCursor + inlineKeyBlockW;
+    const noteAreaWidth = Math.max(12, mw - inlineKeyBlockW);
+
+    layouts.push({
+      bar: m.bar,
+      left: xCursor,
+      right: xCursor + mw,
+      width: mw,
+      inlineKeyBlockW,
+      inlineKeyBlockSymbols: m.inlineKeyBlockSymbols,
+      noteAreaLeft,
+      noteAreaWidth,
+      startTick: m.displayStartTick,
+      endTick: m.displayEndTick,
+      isPickup: m.isPickup,
+      beatsInDisplay: m.beatsInDisplay,
+      tonicStepMod7: m.tonicStepMod7,
+      tonicPitchClass: m.tonicPitchClass,
+      tempoMarkers: m.tempoMarkers,
+      numerator: m.numerator,
+      denominator: m.denominator,
+      slices: m.slices,
+    });
+    xCursor += mw;
+  }
+
+  return layouts;
+}
+
+export function tickToMeasureX(tick: number, ml: MeasurePixelLayout): number {
+  const span = Math.max(1, ml.endTick - ml.startTick);
+  const ratio = Math.max(0, Math.min(1, (tick - ml.startTick) / span));
+  return ml.noteAreaLeft + ratio * ml.noteAreaWidth;
+}
+
+export function tickToCanvasX(tick: number, measures: MeasurePixelLayout[]): number | null {
+  if (measures.length === 0) return null;
+  for (let i = 0; i < measures.length; i++) {
+    const ml = measures[i];
+    if (tick >= ml.startTick && tick <= ml.endTick) {
+      return tickToMeasureX(tick, ml);
+    }
+  }
+  if (tick < measures[0].startTick) return measures[0].noteAreaLeft;
+  const last = measures[measures.length - 1];
+  return last.noteAreaLeft + last.noteAreaWidth;
+}
+
+export function findSliceAtTick(
+  tick: number,
+  measures: MeasurePixelLayout[]
+): VisualNoteSlice | null {
+  for (const ml of measures) {
+    if (tick < ml.startTick || tick > ml.endTick) continue;
+    for (const s of ml.slices) {
+      if (tick >= s.startTick && tick <= s.endTick) {
+        return s;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Draw unified horizontal lyric band with Ruby annotations & 2-tier anti-collision staggering
+ * (SPEC Section 3.1.E & 3.2.D).
+ * Records every lyric pill box into `outLyricBoxes` so the 60fps scanline can leave clean gaps.
+ */
+export function drawUnifiedLyricBand(
+  ctx: CanvasRenderingContext2D,
+  measures: ComputedMeasureLayout[],
+  bandTopY: number,
+  bandHeight: number,
+  gridLeftX: number,
+  gridRightX: number,
+  theme: ThemePalette,
+  maskHideLyrics: boolean,
+  maskHideRuby: boolean,
+  outLyricBoxes: LyricBox[]
+): void {
+  if (maskHideLyrics || measures.length === 0) return;
+
+  const mainFontSize = bandHeight >= 46 ? 14 : 12.5;
+  const rubyFontSize = bandHeight >= 46 ? 9.5 : 8.5;
+  const mainFont = `600 ${mainFontSize}px "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif`;
+  const rubyFont = `500 ${rubyFontSize}px "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif`;
+
+  const padX = 4;
+  const padY = 2;
+  const rubyGap = 1.5;
+
+  // Compute tier-0 and tier-1 main-text top Y so main lyrics stay horizontally aligned
+  const hasAnyRuby =
+    !maskHideRuby &&
+    measures.some((ml) =>
+      ml.slices.some((s) => s.lyrics.some((seg) => Boolean(seg.ruby)))
+    );
+
+  const rubyReserve = hasAnyRuby ? rubyFontSize + rubyGap : 0;
+  const tier0MainTop = bandTopY + 3 + rubyReserve;
+  const tierOffset = Math.min(18, Math.max(12, Math.floor((bandHeight - mainFontSize - rubyReserve - 6) * 0.72)));
+  const tier1MainTop = Math.min(bandTopY + bandHeight - mainFontSize - 3, tier0MainTop + tierOffset);
+
+  let lastRightTier0 = -Infinity;
+  let lastRightTier1 = -Infinity;
+  let lastUsedTier = 0;
+
+  ctx.save();
+  ctx.textBaseline = 'top';
+
+  for (const ml of measures) {
+    for (const slice of ml.slices) {
+      if (slice.isGhost || slice.tiedFromPrev) continue;
+      if (!slice.lyrics || slice.lyrics.length === 0) continue;
+
+      // Measure each segment width
+      const segMetrics: Array<{
+        text: string;
+        ruby: string | null;
+        mainW: number;
+        rubyW: number;
+        segW: number;
+      }> = [];
+      let totalW = 0;
+      let sliceHasRuby = false;
+
+      for (const seg of slice.lyrics) {
+        ctx.font = mainFont;
+        const mainW = ctx.measureText(seg.text).width;
+        const ruby = !maskHideRuby && seg.ruby ? seg.ruby : null;
+        let rubyW = 0;
+        if (ruby) {
+          sliceHasRuby = true;
+          ctx.font = rubyFont;
+          rubyW = ctx.measureText(ruby).width;
+        }
+        const segW = Math.max(mainW, rubyW);
+        segMetrics.push({ text: seg.text, ruby, mainW, rubyW, segW });
+        totalW += segW;
+      }
+
+      if (totalW <= 0) continue;
+
+      const noteX = tickToMeasureX(slice.startTick, ml);
+      const pillW = totalW + padX * 2;
+      let pillX = Math.max(gridLeftX + 2, noteX);
+      if (pillX + pillW > gridRightX) {
+        pillX = Math.max(gridLeftX + 2, gridRightX - pillW);
+      }
+
+      // 2-tier odd/even anti-collision check (SPEC 3.1.E: pillX < prevRight + 4px)
+      let tier = 0;
+      if (pillX < lastRightTier0 + 4) {
+        if (lastUsedTier === 0 && pillX >= lastRightTier1 + 4) {
+          tier = 1;
+        } else if (pillX >= lastRightTier1 + 4) {
+          tier = 1;
+        } else {
+          tier = lastUsedTier === 0 ? 1 : 0;
+        }
+      }
+
+      const mainTopY = tier === 0 ? tier0MainTop : tier1MainTop;
+      const pillTopY = sliceHasRuby
+        ? mainTopY - rubyFontSize - rubyGap - padY
+        : mainTopY - padY;
+      const pillH =
+        (sliceHasRuby ? rubyFontSize + rubyGap : 0) + mainFontSize + padY * 2;
+
+      if (tier === 0) {
+        lastRightTier0 = Math.max(lastRightTier0, pillX + pillW);
+      } else {
+        lastRightTier1 = Math.max(lastRightTier1, pillX + pillW);
+      }
+      lastUsedTier = tier;
+
+      // Pill backdrop
+      ctx.fillStyle = theme.lyricPillBackground;
+      drawRoundedRect(ctx, pillX, pillTopY, pillW, pillH, 4);
+      ctx.fill();
+
+      // Record lyric box for 60fps scanline interruption
+      outLyricBoxes.push({ x: pillX, y: pillTopY, w: pillW, h: pillH });
+
+      // Render each segment: main text horizontally aligned on mainTopY, ruby centered above
+      let xCursor = pillX + padX;
+      for (const sm of segMetrics) {
+        const segCenterX = xCursor + sm.segW / 2;
+        if (sm.ruby) {
+          ctx.font = rubyFont;
+          ctx.fillStyle = theme.rubyTextColor;
+          ctx.textAlign = 'center';
+          ctx.fillText(sm.ruby, segCenterX, mainTopY - rubyFontSize - rubyGap);
+        }
+        ctx.font = mainFont;
+        ctx.fillStyle = theme.lyricTextColor;
+        ctx.textAlign = 'center';
+        ctx.fillText(sm.text, segCenterX, mainTopY);
+        xCursor += sm.segW;
+      }
+    }
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Draw bar numbers & BPM tempo markers in the top header strip (0 .. topHeaderH).
+ */
+export function drawMeasureHeaderBar(
+  ctx: CanvasRenderingContext2D,
+  measures: ComputedMeasureLayout[],
+  topY: number,
+  theme: ThemePalette
+): void {
+  ctx.save();
+  ctx.textBaseline = 'middle';
+  const midY = topY + 11;
+
+  for (const ml of measures) {
+    // Bar number
+    ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = theme.textMuted;
+    ctx.textAlign = 'left';
+    ctx.fillText(String(ml.bar), ml.left + 4, midY);
+
+    // Tempo markers
+    for (const tm of ml.tempoMarkers) {
+      const tx = tickToMeasureX(tm.tick, ml);
+      const labelX = Math.max(ml.left + 26, tx);
+      if (labelX + 42 <= ml.right + 10) {
+        ctx.font = '600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = theme.accentColor;
+        ctx.fillText(`♩=${tm.bpm}`, labelX, midY);
+      }
+    }
+  }
+  ctx.restore();
+}

@@ -1,0 +1,645 @@
+import type {
+  LyricBox,
+  PitchBandRect,
+  TrackGeometry,
+  TrackRenderPayload,
+} from '../types/render';
+import type { LineLabelMode, StaffLyricPlacement } from '../types/state';
+import type { ThemePalette } from '../types/theme';
+import { accidentalKindToSymbol } from '../core/theory/accidentalEngine';
+import { staffStepToLetterOctave } from '../core/theory/lineOfFifths';
+import {
+  type IScoreRenderer,
+  computeMeasureLayouts,
+  desaturateColor,
+  drawMeasureHeaderBar,
+  drawRoundedRect,
+  drawUnifiedLyricBand,
+  getNoteBaseFill,
+  getNoteBorderColor,
+  hexWithAlpha,
+  tickToMeasureX,
+} from './IScoreRenderer';
+
+const TREBLE_LINES = [2, 4, 6, 8, 10] as const; // E4, G4, B4, D5, F5
+const BASS_LINES = [-10, -8, -6, -4, -2] as const; // G2, B2, D3, F3, A3
+
+const STEP_TO_JIANPU: Record<string, string> = {
+  C: '1',
+  D: '2',
+  E: '3',
+  F: '4',
+  G: '5',
+  A: '6',
+  B: '7',
+};
+
+const LABEL_COL_W = 36;
+const KEY_COL_W = 22;
+const LEFT_TOTAL_W = LABEL_COL_W + KEY_COL_W; // 58px (SPEC Section 3.1.C)
+
+/**
+ * Draw Jianpu number + Canvas-drawn solid octave dots (radius ~1.3px)
+ * avoiding OS font combining-mark misalignment (SPEC Section 3.1.C).
+ */
+function drawJianpuLabel(
+  ctx: CanvasRenderingContext2D,
+  centerX: number,
+  centerY: number,
+  staffStep: number,
+  color: string,
+  fontSize: number
+): void {
+  const { step, octave } = staffStepToLetterOctave(staffStep);
+  const digit = STEP_TO_JIANPU[step] ?? '1';
+
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(digit, centerX, centerY);
+
+  const octDiff = octave - 4; // C4..B4 = 0 dots
+  const dotR = 1.3;
+  const baseOffset = fontSize * 0.56;
+  const dotSpacing = 3.2;
+
+  if (octDiff > 0) {
+    const count = Math.min(3, octDiff);
+    for (let i = 0; i < count; i++) {
+      ctx.beginPath();
+      ctx.arc(centerX, centerY - baseOffset - i * dotSpacing, dotR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (octDiff < 0) {
+    const count = Math.min(3, -octDiff);
+    for (let i = 0; i < count; i++) {
+      ctx.beginPath();
+      ctx.arc(centerX, centerY + baseOffset + i * dotSpacing, dotR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function drawPitchLineLabel(
+  ctx: CanvasRenderingContext2D,
+  centerX: number,
+  centerY: number,
+  staffStep: number,
+  mode: LineLabelMode,
+  color: string,
+  stepHeight: number
+): void {
+  const fontSize = Math.max(8.5, Math.min(11, stepHeight * 0.92));
+  if (mode === 'jianpu') {
+    drawJianpuLabel(ctx, centerX, centerY, staffStep, color, fontSize);
+    return;
+  }
+  const { step, octave } = staffStepToLetterOctave(staffStep);
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`${step}${octave}`, centerX, centerY);
+  ctx.restore();
+}
+
+type ResolvedLyricZone =
+  | { kind: 'bottom' }
+  | { kind: 'top' }
+  | { kind: 'c4-below-treble' }
+  | { kind: 'c4-above-bass' };
+
+/**
+ * Resolve StaffLyricPlacement ('bottom' | 'top' | 'smart') per SPEC Section 3.1.E.
+ */
+function resolveLyricZone(
+  placement: StaffLyricPlacement,
+  songMinStep: number,
+  songMaxStep: number
+): ResolvedLyricZone {
+  if (placement === 'bottom') return { kind: 'bottom' };
+  if (placement === 'top') return { kind: 'top' };
+
+  // Smart mode:
+  // Case 1: Song does NOT cross C4
+  if (songMinStep >= 1) {
+    return { kind: 'c4-below-treble' };
+  }
+  if (songMaxStep <= -1) {
+    return { kind: 'c4-above-bass' };
+  }
+
+  // Case 2: Song crosses C4 -> compare treble overflow above F5(10) vs bass below G2(-10)
+  const trebleExcess = Math.max(0, songMaxStep - 10);
+  const bassExcess = Math.max(0, -10 - songMinStep);
+  if (bassExcess > trebleExcess || songMinStep + songMaxStep < -2) {
+    return { kind: 'top' };
+  }
+  return { kind: 'bottom' };
+}
+
+/**
+ * Mode A: Classical Five-Line Staff + Bar Notes Renderer (SPEC Section 3.1).
+ * - Fixed note bar height H; 1 StaffStep = H; distance between adjacent staff lines = 2H.
+ * - C4 dashed anchor line, ledger lines, English/Jianpu line pitch labels, single-column key sigs.
+ * - 3 unified lyric band placements ('bottom' | 'top' | 'smart').
+ */
+export class StaffRenderer implements IScoreRenderer {
+  renderStatic(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    payload: TrackRenderPayload,
+    theme: ThemePalette
+  ): TrackGeometry {
+    ctx.clearRect(0, 0, width, height);
+
+    const gridLeftX = LEFT_TOTAL_W;
+    const gridRightX = Math.max(gridLeftX + 100, width - 12);
+    const gridW = gridRightX - gridLeftX;
+
+    const topHeaderH = 22;
+    const lyricBandH = payload.maskHideLyrics
+      ? 10
+      : Math.max(44, Math.min(56, Math.round(height * 0.21)));
+
+    const lyricZone = resolveLyricZone(
+      payload.staffLyricPlacement,
+      payload.songMinStep,
+      payload.songMaxStep
+    );
+
+    const showC4Dashed =
+      (payload.showTreble && payload.showBass) ||
+      (payload.songMinStep <= 0 && payload.songMaxStep >= 0) ||
+      lyricZone.kind === 'c4-below-treble' ||
+      lyricZone.kind === 'c4-above-bass';
+
+    // Visible diatonic step range (ensuring staff lines + full song range + 1-step margin)
+    let visMinStep = payload.songMinStep;
+    let visMaxStep = payload.songMaxStep;
+    if (payload.showTreble) {
+      visMinStep = Math.min(visMinStep, 2);
+      visMaxStep = Math.max(visMaxStep, 10);
+    }
+    if (payload.showBass) {
+      visMinStep = Math.min(visMinStep, -10);
+      visMaxStep = Math.max(visMaxStep, -2);
+    }
+    if (showC4Dashed) {
+      visMinStep = Math.min(visMinStep, 0);
+      visMaxStep = Math.max(visMaxStep, 0);
+    }
+    visMinStep -= 1;
+    visMaxStep += 1;
+
+    // Partition vertical space between header, staff area, and unified lyric band
+    let staffAreaTop = topHeaderH + 4;
+    let staffAreaBottom = height - 6;
+    let lyricBandTopY = height - lyricBandH - 2;
+
+    if (lyricZone.kind === 'bottom' || lyricZone.kind === 'c4-below-treble') {
+      lyricBandTopY = height - lyricBandH - 2;
+      staffAreaBottom = lyricBandTopY - 4;
+    } else if (lyricZone.kind === 'top' || lyricZone.kind === 'c4-above-bass') {
+      lyricBandTopY = topHeaderH + 2;
+      staffAreaTop = lyricBandTopY + lyricBandH + 4;
+      staffAreaBottom = height - 6;
+    }
+
+    const staffAreaH = Math.max(48, staffAreaBottom - staffAreaTop);
+    const totalVisibleSteps = Math.max(1, visMaxStep - visMinStep + 1);
+
+    // Core geometry formula (SPEC Section 3.1.A):
+    // H = clamp(staffAreaH / totalVisibleSteps, 6.0, 18.0)
+    // 1 StaffStep = H; adjacent staff lines = 2 * H
+    const H = Math.max(6.0, Math.min(18.0, staffAreaH / totalVisibleSteps));
+    const totalStaffH = totalVisibleSteps * H;
+    const gridTopY = staffAreaTop + (staffAreaH - totalStaffH) / 2;
+    const gridBottomY = gridTopY + totalStaffH;
+
+    // Build exact step -> Y geometry map
+    const stepRects = new Map<number, PitchBandRect>();
+    for (let step = visMaxStep; step >= visMinStep; step--) {
+      const idxFromTop = visMaxStep - step;
+      const top = gridTopY + idxFromTop * H;
+      stepRects.set(step, {
+        top,
+        bottom: top + H,
+        height: H,
+        centerY: top + H / 2,
+      });
+    }
+
+    // Refine smart C4 lyric band vertical anchor to sit right next to C4 when in C4 corridor
+    if (!payload.maskHideLyrics) {
+      const c4Rect = stepRects.get(0);
+      if (lyricZone.kind === 'c4-below-treble' && c4Rect) {
+        lyricBandTopY = Math.min(height - lyricBandH - 2, Math.max(c4Rect.centerY + 4, gridBottomY - H));
+      } else if (lyricZone.kind === 'c4-above-bass' && c4Rect) {
+        lyricBandTopY = Math.max(topHeaderH + 2, Math.min(c4Rect.centerY - lyricBandH - 4, gridTopY - lyricBandH + H));
+      }
+    }
+
+    const measureLayouts = computeMeasureLayouts(payload, gridLeftX, gridW, true);
+    const lyricBoxes: LyricBox[] = [];
+
+    // 1. Left column background (0 .. gridLeftX)
+    ctx.fillStyle = theme.keySigColumnBackground;
+    ctx.fillRect(0, 0, gridLeftX, height);
+
+    // Subtle divider between line-pitch label col and key-sig col
+    ctx.strokeStyle = hexWithAlpha(theme.borderColor, 0.55);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(LABEL_COL_W + 0.5, 0);
+    ctx.lineTo(LABEL_COL_W + 0.5, height);
+    ctx.stroke();
+
+    // 2. Pickup measure shading & subtle tonic pitch band guide
+    for (const ml of measureLayouts) {
+      if (ml.isPickup) {
+        ctx.fillStyle = desaturateColor(theme.lineTrackBackground, 0.88, 0.78);
+        ctx.fillRect(ml.left, gridTopY, ml.width, totalStaffH);
+      }
+      // Subtle tonic band highlight for sight-singing anchor
+      for (let step = visMinStep; step <= visMaxStep; step++) {
+        const mod7 = ((step % 7) + 7) % 7;
+        if (mod7 === ml.tonicStepMod7) {
+          const r = stepRects.get(step)!;
+          ctx.fillStyle = hexWithAlpha(theme.tonicHighlightBackground, ml.isPickup ? 0.16 : 0.24);
+          ctx.fillRect(ml.left, r.top, ml.width, r.height);
+        }
+      }
+    }
+
+    // Also tint tonic row inside key-signature column
+    for (let step = visMinStep; step <= visMaxStep; step++) {
+      const mod7 = ((step % 7) + 7) % 7;
+      if (mod7 === payload.tonicStepMod7) {
+        const r = stepRects.get(step)!;
+        ctx.fillStyle = hexWithAlpha(theme.tonicHighlightBackground, 0.22);
+        ctx.fillRect(LABEL_COL_W, r.top, KEY_COL_W, r.height);
+      }
+    }
+
+    // 3. Draw vertical beat lines & barlines
+    ctx.save();
+    for (let i = 0; i < measureLayouts.length; i++) {
+      const ml = measureLayouts[i];
+
+      // Beat subdivisions inside note area
+      const wholeBeats = Math.ceil(ml.beatsInDisplay);
+      ctx.strokeStyle = theme.beatLineColor;
+      ctx.lineWidth = 1;
+      for (let b = 1; b < wholeBeats; b++) {
+        const bx = ml.noteAreaLeft + (b / ml.beatsInDisplay) * ml.noteAreaWidth;
+        if (bx > ml.noteAreaLeft + 2 && bx < ml.right - 2) {
+          ctx.beginPath();
+          ctx.moveTo(Math.round(bx) + 0.5, gridTopY);
+          ctx.lineTo(Math.round(bx) + 0.5, gridBottomY);
+          ctx.stroke();
+        }
+      }
+
+      // Measure left barline
+      ctx.strokeStyle = theme.barlineColor;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(Math.round(ml.left) + 0.5, gridTopY);
+      ctx.lineTo(Math.round(ml.left) + 0.5, gridBottomY);
+      ctx.stroke();
+
+      // Inline modulation block (double thin barline + single-column new key / naturals)
+      if (ml.inlineKeyBlockW > 0) {
+        ctx.fillStyle = hexWithAlpha(theme.keySigColumnBackground, 0.85);
+        ctx.fillRect(ml.left + 1, gridTopY, ml.inlineKeyBlockW - 1, totalStaffH);
+
+        ctx.strokeStyle = theme.barlineColor;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(Math.round(ml.left + 3) + 0.5, gridTopY);
+        ctx.lineTo(Math.round(ml.left + 3) + 0.5, gridBottomY);
+        ctx.moveTo(Math.round(ml.noteAreaLeft) + 0.5, gridTopY);
+        ctx.lineTo(Math.round(ml.noteAreaLeft) + 0.5, gridBottomY);
+        ctx.stroke();
+
+        const symX = ml.left + 3 + (ml.inlineKeyBlockW - 3) / 2;
+        const symFontSize = Math.max(9.5, Math.min(13.5, H * 1.15));
+        ctx.font = `700 ${symFontSize}px "Segoe UI Symbol", "Noto Music", serif`;
+        ctx.fillStyle = theme.keySigSymbolColor;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (const ks of ml.inlineKeyBlockSymbols) {
+          const r = stepRects.get(ks.step);
+          if (r) {
+            ctx.fillText(ks.symbol, symX, r.centerY + 0.5);
+          }
+        }
+      }
+    }
+
+    // Closing right barline
+    ctx.strokeStyle = theme.barlineColor;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(Math.round(gridRightX) + 0.5, gridTopY);
+    ctx.lineTo(Math.round(gridRightX) + 0.5, gridBottomY);
+    ctx.stroke();
+    ctx.restore();
+
+    // 4. Draw classical 5-line Treble & Bass staff lines + C4 dashed anchor line
+    const drawnStaffLines: number[] = [];
+    ctx.save();
+    ctx.strokeStyle = theme.staffLineColor;
+    ctx.lineWidth = 1.15;
+
+    if (payload.showTreble) {
+      for (const step of TREBLE_LINES) {
+        const r = stepRects.get(step);
+        if (r) {
+          const y = Math.round(r.centerY) + 0.5;
+          ctx.beginPath();
+          ctx.moveTo(LABEL_COL_W, y);
+          ctx.lineTo(gridRightX, y);
+          ctx.stroke();
+          drawnStaffLines.push(step);
+        }
+      }
+    }
+
+    if (payload.showBass) {
+      for (const step of BASS_LINES) {
+        const r = stepRects.get(step);
+        if (r) {
+          const y = Math.round(r.centerY) + 0.5;
+          ctx.beginPath();
+          ctx.moveTo(LABEL_COL_W, y);
+          ctx.lineTo(gridRightX, y);
+          ctx.stroke();
+          drawnStaffLines.push(step);
+        }
+      }
+    }
+
+    // C4 dashed horizontal anchor line across full grid
+    if (showC4Dashed) {
+      const r = stepRects.get(0);
+      if (r) {
+        const y = Math.round(r.centerY) + 0.5;
+        ctx.save();
+        ctx.strokeStyle = hexWithAlpha(theme.accentColor, 0.55);
+        ctx.lineWidth = 1.1;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.moveTo(LABEL_COL_W, y);
+        ctx.lineTo(gridRightX, y);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+
+    // 5. Left column: Line pitch labels (0..36px) & Single-column key signature (36..58px)
+    const labelCenterX = LABEL_COL_W / 2;
+    for (const lineStep of drawnStaffLines) {
+      const r = stepRects.get(lineStep);
+      if (r) {
+        drawPitchLineLabel(
+          ctx,
+          labelCenterX,
+          r.centerY,
+          lineStep,
+          payload.lineLabelMode,
+          theme.textMuted,
+          H
+        );
+      }
+    }
+    if (showC4Dashed) {
+      const r = stepRects.get(0);
+      if (r) {
+        drawPitchLineLabel(
+          ctx,
+          labelCenterX,
+          r.centerY,
+          0,
+          payload.lineLabelMode,
+          theme.accentColor,
+          H
+        );
+      }
+    }
+
+    // Single-column full-octave key signature symbols
+    if (!payload.isEmpty && payload.keySigSymbols.length > 0) {
+      const symX = LABEL_COL_W + KEY_COL_W / 2;
+      const symFontSize = Math.max(9.5, Math.min(13.5, H * 1.15));
+      ctx.save();
+      ctx.font = `700 ${symFontSize}px "Segoe UI Symbol", "Noto Music", serif`;
+      ctx.fillStyle = theme.keySigSymbolColor;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const ks of payload.keySigSymbols) {
+        const r = stepRects.get(ks.step);
+        if (r) {
+          ctx.fillText(ks.symbol, symX, r.centerY + 0.5);
+        }
+      }
+      ctx.restore();
+    }
+
+    // Separator between key-sig column and bar 1
+    ctx.strokeStyle = theme.barlineColor;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(Math.round(gridLeftX) + 0.5, gridTopY);
+    ctx.lineTo(Math.round(gridLeftX) + 0.5, gridBottomY);
+    ctx.stroke();
+
+    // 6. Bar numbers & tempo markers
+    drawMeasureHeaderBar(ctx, measureLayouts, 2, theme);
+
+    // 7. Notes, Ledger Lines, Accidentals, Ties (hidden when maskHidePitch is ON)
+    if (!payload.isEmpty && !payload.maskHidePitch) {
+      const barH = Math.max(4, H - 1); // [centerY - H/2 + 0.5, centerY + H/2 - 0.5]
+      const barRadius = Math.min(4, barH / 2);
+
+      // 7a. Ledger lines (drawn beneath note bars)
+      ctx.save();
+      ctx.strokeStyle = theme.staffLineColor;
+      ctx.lineWidth = 1.25;
+      for (const ml of measureLayouts) {
+        for (const slice of ml.slices) {
+          if (slice.isRap) continue;
+          const nx1 = tickToMeasureX(slice.startTick, ml);
+          const nx2 = Math.max(nx1 + 4, tickToMeasureX(slice.endTick, ml));
+          const lx1 = Math.max(gridLeftX + 1, nx1 - 4);
+          const lx2 = Math.min(gridRightX - 1, nx2 + 4);
+
+          const s = slice.staffStep;
+          const ledgerSteps: number[] = [];
+
+          if (payload.showTreble && s > 10) {
+            for (let ls = 12; ls <= s; ls += 2) ledgerSteps.push(ls);
+          }
+          if (payload.showBass && s < -10) {
+            for (let ls = -12; ls >= s; ls -= 2) ledgerSteps.push(ls);
+          }
+          if (payload.showTreble && !payload.showBass && s < 2) {
+            for (let ls = 0; ls >= s; ls -= 2) {
+              if (ls === 0 && showC4Dashed) continue;
+              ledgerSteps.push(ls);
+            }
+          }
+          if (payload.showBass && !payload.showTreble && s > -2) {
+            for (let ls = 0; ls <= s; ls += 2) {
+              if (ls === 0 && showC4Dashed) continue;
+              ledgerSteps.push(ls);
+            }
+          }
+
+          for (const ls of ledgerSteps) {
+            const lr = stepRects.get(ls);
+            if (lr) {
+              const ly = Math.round(lr.centerY) + 0.5;
+              ctx.beginPath();
+              ctx.moveTo(lx1, ly);
+              ctx.lineTo(lx2, ly);
+              ctx.stroke();
+            }
+          }
+        }
+      }
+      ctx.restore();
+
+      // 7b. Note Bars, Accidentals & Ties
+      for (const ml of measureLayouts) {
+        for (const slice of ml.slices) {
+          const r = stepRects.get(slice.staffStep);
+          if (!r) continue;
+
+          const nx1 = tickToMeasureX(slice.startTick, ml);
+          const nx2 = Math.max(nx1 + 4, tickToMeasureX(slice.endTick, ml));
+          const nw = Math.max(4, nx2 - nx1);
+          const ny = r.centerY - barH / 2;
+
+          ctx.save();
+          drawRoundedRect(ctx, nx1, ny, nw, barH, barRadius);
+          ctx.fillStyle = getNoteBaseFill(slice, theme);
+          ctx.fill();
+
+          ctx.strokeStyle = getNoteBorderColor(slice, theme);
+          ctx.lineWidth = slice.isRap ? 1.2 : 1.0;
+          if (slice.isRap) {
+            ctx.setLineDash([3, 2]);
+          }
+          ctx.stroke();
+          ctx.restore();
+
+          // Accidental with pill backdrop right-aligned to nx1 - 2
+          if (slice.accidental !== 'none' && !slice.isGhost && !slice.isRap && !slice.tiedFromPrev) {
+            const sym = accidentalKindToSymbol(slice.accidental);
+            if (sym) {
+              const accFontSize = Math.max(10, Math.min(14, H * 1.15));
+              ctx.save();
+              ctx.font = `700 ${accFontSize}px "Segoe UI Symbol", "Noto Music", serif`;
+              const symW = ctx.measureText(sym).width;
+              const pillW = symW + 4;
+              const pillH = Math.max(12, accFontSize + 1);
+              const pillX = Math.max(gridLeftX + 1, nx1 - 2 - pillW);
+              const pillY = r.centerY - pillH / 2;
+
+              ctx.fillStyle = theme.lyricPillBackground;
+              drawRoundedRect(ctx, pillX, pillY, pillW, pillH, 3);
+              ctx.fill();
+
+              ctx.fillStyle = theme.accidentalColor;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(sym, pillX + pillW / 2, r.centerY + 0.5);
+              ctx.restore();
+            }
+          }
+
+          // Cross-measure / cross-phrase quadratic Bezier tie arcs
+          if (slice.tiedToNext && !slice.isGhost) {
+            ctx.save();
+            ctx.strokeStyle = theme.tieColor;
+            ctx.lineWidth = 1.6;
+            const arcStartX = Math.max(nx1 + 2, nx2 - Math.min(12, nw * 0.4));
+            const arcEndX = Math.min(gridRightX, nx2 + 8);
+            const arcY = ny - 1.5;
+            ctx.beginPath();
+            ctx.moveTo(arcStartX, arcY);
+            ctx.quadraticCurveTo((arcStartX + arcEndX) / 2, arcY - 6, arcEndX, arcY);
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          if (slice.tiedFromPrev && !slice.isGhost) {
+            ctx.save();
+            ctx.strokeStyle = theme.tieColor;
+            ctx.lineWidth = 1.6;
+            const arcStartX = Math.max(gridLeftX, nx1 - 7);
+            const arcEndX = Math.min(nx2 - 2, nx1 + Math.min(12, nw * 0.4));
+            const arcY = ny - 1.5;
+            ctx.beginPath();
+            ctx.moveTo(arcStartX, arcY);
+            ctx.quadraticCurveTo((arcStartX + arcEndX) / 2, arcY - 6, arcEndX, arcY);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+      }
+    }
+
+    // 8. Unified Horizontal Lyric Band
+    if (!payload.isEmpty && !payload.maskHideLyrics) {
+      // Subtle divider line separating lyric corridor
+      ctx.save();
+      ctx.strokeStyle = hexWithAlpha(theme.borderColor, 0.45);
+      ctx.lineWidth = 1;
+      const divY =
+        lyricZone.kind === 'top' || lyricZone.kind === 'c4-above-bass'
+          ? lyricBandTopY + lyricBandH
+          : lyricBandTopY;
+      ctx.beginPath();
+      ctx.moveTo(gridLeftX, Math.round(divY) + 0.5);
+      ctx.lineTo(gridRightX, Math.round(divY) + 0.5);
+      ctx.stroke();
+      ctx.restore();
+
+      drawUnifiedLyricBand(
+        ctx,
+        measureLayouts,
+        lyricBandTopY,
+        lyricBandH,
+        gridLeftX,
+        gridRightX,
+        theme,
+        payload.maskHideLyrics,
+        payload.maskHideRuby,
+        lyricBoxes
+      );
+    }
+
+    return {
+      viewMode: 'staff',
+      width,
+      height,
+      gridLeftX,
+      gridRightX,
+      gridTopY,
+      gridBottomY,
+      stepRects,
+      midiRects: new Map(),
+      measures: measureLayouts,
+      lyricBoxes,
+    };
+  }
+}
