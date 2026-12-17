@@ -1,0 +1,31 @@
+{
+  "name": "SingingStudio — VocalRoll 互動式練唱工作站",
+  "short_name": "VocalRoll",
+  "description": "互動式視唱與練唱工作站：古典五線譜、MIDI 編輯器、即時音準偵測與變調伴奏。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#0B1320",
+  "theme_color": "#0F1A2C",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

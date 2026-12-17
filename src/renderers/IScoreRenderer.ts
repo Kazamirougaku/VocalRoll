@@ -253,9 +253,10 @@ export function findSliceAtTick(
 }
 
 /**
- * Draw unified horizontal lyric band with Ruby annotations & 2-tier anti-collision staggering
- * (SPEC Section 3.1.E & 3.2.D).
- * Records every lyric pill box into `outLyricBoxes` so the 60fps scanline can leave clean gaps.
+ * Draw unified single-line horizontal lyric band with Ruby annotations (SPEC 3.1.E + CHG-018).
+ * All primary lyrics remain strictly aligned on ONE horizontal baseline; adjacent pills gently
+ * nudge horizontally when tight instead of dropping onto a second line.
+ * Records every lyric pill box into `outLyricBoxes` so the 60fps scanline leaves clean gaps.
  */
 export function drawUnifiedLyricBand(
   ctx: CanvasRenderingContext2D,
@@ -271,16 +272,15 @@ export function drawUnifiedLyricBand(
 ): void {
   if (maskHideLyrics || measures.length === 0) return;
 
-  const mainFontSize = bandHeight >= 46 ? 14 : 12.5;
-  const rubyFontSize = bandHeight >= 46 ? 9.5 : 8.5;
+  const mainFontSize = bandHeight >= 42 ? 14 : 12.5;
+  const rubyFontSize = bandHeight >= 42 ? 9.5 : 8.5;
   const mainFont = `600 ${mainFontSize}px "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif`;
   const rubyFont = `500 ${rubyFontSize}px "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif`;
 
-  const padX = 4;
+  const padX = 3.5;
   const padY = 2;
   const rubyGap = 1.5;
 
-  // Compute tier-0 and tier-1 main-text top Y so main lyrics stay horizontally aligned
   const hasAnyRuby =
     !maskHideRuby &&
     measures.some((ml) =>
@@ -288,13 +288,22 @@ export function drawUnifiedLyricBand(
     );
 
   const rubyReserve = hasAnyRuby ? rubyFontSize + rubyGap : 0;
-  const tier0MainTop = bandTopY + 3 + rubyReserve;
-  const tierOffset = Math.min(18, Math.max(12, Math.floor((bandHeight - mainFontSize - rubyReserve - 6) * 0.72)));
-  const tier1MainTop = Math.min(bandTopY + bandHeight - mainFontSize - 3, tier0MainTop + tierOffset);
+  const totalContentH = rubyReserve + mainFontSize + padY * 2;
+  const bandStartY = bandTopY + Math.max(2, Math.floor((bandHeight - totalContentH) / 2));
+  const mainTopY = bandStartY + padY + rubyReserve;
 
-  let lastRightTier0 = -Infinity;
-  let lastRightTier1 = -Infinity;
-  let lastUsedTier = 0;
+  interface LyricItemLayout {
+    x: number;
+    w: number;
+    hasRuby: boolean;
+    segMetrics: Array<{
+      text: string;
+      ruby: string | null;
+      segW: number;
+    }>;
+  }
+
+  const items: LyricItemLayout[] = [];
 
   ctx.save();
   ctx.textBaseline = 'top';
@@ -304,14 +313,7 @@ export function drawUnifiedLyricBand(
       if (slice.isGhost || slice.tiedFromPrev) continue;
       if (!slice.lyrics || slice.lyrics.length === 0) continue;
 
-      // Measure each segment width
-      const segMetrics: Array<{
-        text: string;
-        ruby: string | null;
-        mainW: number;
-        rubyW: number;
-        segW: number;
-      }> = [];
+      const segMetrics: LyricItemLayout['segMetrics'] = [];
       let totalW = 0;
       let sliceHasRuby = false;
 
@@ -326,7 +328,7 @@ export function drawUnifiedLyricBand(
           rubyW = ctx.measureText(ruby).width;
         }
         const segW = Math.max(mainW, rubyW);
-        segMetrics.push({ text: seg.text, ruby, mainW, rubyW, segW });
+        segMetrics.push({ text: seg.text, ruby, segW });
         totalW += segW;
       }
 
@@ -334,61 +336,66 @@ export function drawUnifiedLyricBand(
 
       const noteX = tickToMeasureX(slice.startTick, ml);
       const pillW = totalW + padX * 2;
-      let pillX = Math.max(gridLeftX + 2, noteX);
-      if (pillX + pillW > gridRightX) {
-        pillX = Math.max(gridLeftX + 2, gridRightX - pillW);
+      const pillX = Math.max(gridLeftX + 2, noteX);
+      items.push({ x: pillX, w: pillW, hasRuby: sliceHasRuby, segMetrics });
+    }
+  }
+
+  if (items.length === 0) {
+    ctx.restore();
+    return;
+  }
+
+  // Single-line horizontal anti-overlap pass (CHG-018):
+  // 1. Push colliding pills gently rightward on the same baseline
+  const minGap = 2;
+  for (let i = 1; i < items.length; i++) {
+    const prevRight = items[i - 1].x + items[i - 1].w + minGap;
+    if (items[i].x < prevRight) {
+      items[i].x = prevRight;
+    }
+  }
+
+  // 2. If last pill extends past gridRightX, shift backward just enough to stay inside bounds
+  const last = items[items.length - 1];
+  if (last.x + last.w > gridRightX) {
+    last.x = Math.max(gridLeftX + 2, gridRightX - last.w);
+    for (let i = items.length - 2; i >= 0; i--) {
+      const maxRight = items[i + 1].x - minGap;
+      if (items[i].x + items[i].w > maxRight) {
+        items[i].x = Math.max(gridLeftX + 2, maxRight - items[i].w);
       }
+    }
+  }
 
-      // 2-tier odd/even anti-collision check (SPEC 3.1.E: pillX < prevRight + 4px)
-      let tier = 0;
-      if (pillX < lastRightTier0 + 4) {
-        if (lastUsedTier === 0 && pillX >= lastRightTier1 + 4) {
-          tier = 1;
-        } else if (pillX >= lastRightTier1 + 4) {
-          tier = 1;
-        } else {
-          tier = lastUsedTier === 0 ? 1 : 0;
-        }
-      }
+  // 3. Draw every pill strictly aligned on the unified single baseline (mainTopY)
+  for (const item of items) {
+    const pillTopY = item.hasRuby
+      ? mainTopY - rubyFontSize - rubyGap - padY
+      : mainTopY - padY;
+    const pillH =
+      (item.hasRuby ? rubyFontSize + rubyGap : 0) + mainFontSize + padY * 2;
 
-      const mainTopY = tier === 0 ? tier0MainTop : tier1MainTop;
-      const pillTopY = sliceHasRuby
-        ? mainTopY - rubyFontSize - rubyGap - padY
-        : mainTopY - padY;
-      const pillH =
-        (sliceHasRuby ? rubyFontSize + rubyGap : 0) + mainFontSize + padY * 2;
+    ctx.fillStyle = theme.lyricPillBackground;
+    drawRoundedRect(ctx, item.x, pillTopY, item.w, pillH, 4);
+    ctx.fill();
 
-      if (tier === 0) {
-        lastRightTier0 = Math.max(lastRightTier0, pillX + pillW);
-      } else {
-        lastRightTier1 = Math.max(lastRightTier1, pillX + pillW);
-      }
-      lastUsedTier = tier;
+    outLyricBoxes.push({ x: item.x, y: pillTopY, w: item.w, h: pillH });
 
-      // Pill backdrop
-      ctx.fillStyle = theme.lyricPillBackground;
-      drawRoundedRect(ctx, pillX, pillTopY, pillW, pillH, 4);
-      ctx.fill();
-
-      // Record lyric box for 60fps scanline interruption
-      outLyricBoxes.push({ x: pillX, y: pillTopY, w: pillW, h: pillH });
-
-      // Render each segment: main text horizontally aligned on mainTopY, ruby centered above
-      let xCursor = pillX + padX;
-      for (const sm of segMetrics) {
-        const segCenterX = xCursor + sm.segW / 2;
-        if (sm.ruby) {
-          ctx.font = rubyFont;
-          ctx.fillStyle = theme.rubyTextColor;
-          ctx.textAlign = 'center';
-          ctx.fillText(sm.ruby, segCenterX, mainTopY - rubyFontSize - rubyGap);
-        }
-        ctx.font = mainFont;
-        ctx.fillStyle = theme.lyricTextColor;
+    let xCursor = item.x + padX;
+    for (const sm of item.segMetrics) {
+      const segCenterX = xCursor + sm.segW / 2;
+      if (sm.ruby) {
+        ctx.font = rubyFont;
+        ctx.fillStyle = theme.rubyTextColor;
         ctx.textAlign = 'center';
-        ctx.fillText(sm.text, segCenterX, mainTopY);
-        xCursor += sm.segW;
+        ctx.fillText(sm.ruby, segCenterX, mainTopY - rubyFontSize - rubyGap);
       }
+      ctx.font = mainFont;
+      ctx.fillStyle = theme.lyricTextColor;
+      ctx.textAlign = 'center';
+      ctx.fillText(sm.text, segCenterX, mainTopY);
+      xCursor += sm.segW;
     }
   }
 

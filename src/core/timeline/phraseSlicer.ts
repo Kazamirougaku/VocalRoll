@@ -184,10 +184,13 @@ export function buildTrackRenderPayload(
   const phraseStartTick = phrase.startTick;
   const phraseEndTick = Math.max(phraseStartTick + 1, phrase.endTick);
 
-  // Determine generous diatonic step span for full-octave key signature symbols
-  // covering any expanded full-height StaffRenderer viewport (CHG-002, CHG-010)
-  const staffMinStep = Math.min(songRange.songMinStep - 16, -24);
-  const staffMaxStep = Math.max(songRange.songMaxStep + 16, 24);
+  // Key signatures appear ONLY inside the classical Treble (E4..F5 => 2..10)
+  // and Bass (G2..A3 => -10..-2) staff ranges, matching standard sheet music (CHG-020).
+  const isInClassicalStaffKeyRange = (step: number): boolean =>
+    (step >= 2 && step <= 10) || (step >= -10 && step <= -2);
+
+  const staffMinStep = -10;
+  const staffMaxStep = 10;
 
   const phraseOrigKey = getKeyAtTick(
     project.keySignatureMap,
@@ -195,7 +198,11 @@ export function buildTrackRenderPayload(
     phraseStartTick
   );
   const phraseEffKey = transposeKeySignature(phraseOrigKey, options.semitoneShift);
-  const leftKeySigSymbols = buildFullOctaveKeySigSymbols(phraseEffKey, staffMinStep, staffMaxStep);
+  const leftKeySigSymbols = buildFullOctaveKeySigSymbols(
+    phraseEffKey,
+    staffMinStep,
+    staffMaxStep
+  ).filter((s) => isInClassicalStaffKeyRange(s.step));
 
   // Determine covered bar range
   const startBarInfo = converter.tickToBarBeat(phraseStartTick);
@@ -247,7 +254,7 @@ export function buildTrackRenderPayload(
         barEffKey,
         staffMinStep,
         staffMaxStep
-      );
+      ).filter((s) => isInClassicalStaffKeyRange(s.step));
     }
     prevBarEffKey = barEffKey;
 

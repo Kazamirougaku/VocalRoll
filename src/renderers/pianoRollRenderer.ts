@@ -55,13 +55,38 @@ export class PianoRollRenderer implements IScoreRenderer {
     const gridBottomY = Math.max(gridTopY + 60, lyricBandTopY - 4);
     const gridH = gridBottomY - gridTopY;
 
-    // Semitone range cropping (SPEC Section 3.2.A: songMinMidi - 2 .. songMaxMidi + 2, min 16 semis)
+    // Semitone range cropping (SPEC 3.2.A + CHG-022):
+    // Start with full-song range ±2 (min 16 semitones). If the song's total range is so wide
+    // (e.g. > 2 octaves) that semiH would fall below a readable 12px, gracefully crop to the
+    // current phrase's active pitch range (±2, min 16 semitones) so note bars remain thick & legible!
     let minMidi = Math.max(0, payload.songMinMidi - 2);
     let maxMidi = Math.min(127, payload.songMaxMidi + 2);
     while (maxMidi - minMidi + 1 < 16) {
       if (maxMidi < 127) maxMidi++;
       if (maxMidi - minMidi + 1 < 16 && minMidi > 0) minMidi--;
       if (minMidi === 0 && maxMidi === 127) break;
+    }
+
+    const fullSongSemiH = gridH / (maxMidi - minMidi + 1);
+    if (!payload.isEmpty && fullSongSemiH < 12) {
+      let phMin = Number.POSITIVE_INFINITY;
+      let phMax = Number.NEGATIVE_INFINITY;
+      for (const m of payload.measures) {
+        for (const s of m.slices) {
+          if (s.isRap) continue;
+          if (s.effectiveMidi < phMin) phMin = s.effectiveMidi;
+          if (s.effectiveMidi > phMax) phMax = s.effectiveMidi;
+        }
+      }
+      if (Number.isFinite(phMin) && Number.isFinite(phMax)) {
+        minMidi = Math.max(0, phMin - 2);
+        maxMidi = Math.min(127, phMax + 2);
+        while (maxMidi - minMidi + 1 < 16) {
+          if (maxMidi < 127) maxMidi++;
+          if (maxMidi - minMidi + 1 < 16 && minMidi > 0) minMidi--;
+          if (minMidi === 0 && maxMidi === 127) break;
+        }
+      }
     }
 
     const totalSemis = maxMidi - minMidi + 1;
@@ -226,12 +251,18 @@ export class PianoRollRenderer implements IScoreRenderer {
       ctx.restore();
     };
 
-    // Draw dark pills for C octave references (skipping any within ±1 semitone of range extremes to prevent overlap)
+    // Draw dark pills for C octave references (skipping any within ±1 semitone of visible range extremes)
+    const visibleHighMidi = Math.min(maxMidi, payload.songMaxMidi);
+    const visibleLowMidi = Math.max(minMidi, payload.songMinMidi);
+    const showHighTag = payload.songMaxMidi >= minMidi && payload.songMaxMidi <= maxMidi;
+    const showLowTag = payload.songMinMidi >= minMidi && payload.songMinMidi <= maxMidi;
+
     for (let midi = maxMidi; midi >= minMidi; midi--) {
       if (((midi % 12) + 12) % 12 !== 0) continue;
       if (
         !payload.isEmpty &&
-        (Math.abs(midi - payload.songMaxMidi) <= 1 || Math.abs(midi - payload.songMinMidi) <= 1)
+        ((showHighTag && Math.abs(midi - payload.songMaxMidi) <= 1) ||
+          (showLowTag && Math.abs(midi - payload.songMinMidi) <= 1))
       ) {
         continue;
       }
@@ -239,11 +270,15 @@ export class PianoRollRenderer implements IScoreRenderer {
       if (r) drawKeyboardPill(midi, r.centerY, false);
     }
 
-    // Draw highlighted dark pills for song range extremes
-    if (!payload.isEmpty && highRect && lowRect) {
-      drawKeyboardPill(payload.songMaxMidi, highRect.centerY, true);
-      if (payload.songMinMidi !== payload.songMaxMidi) {
-        drawKeyboardPill(payload.songMinMidi, lowRect.centerY, true);
+    // Draw highlighted dark pills for visible song range extremes
+    if (!payload.isEmpty) {
+      if (showHighTag) {
+        const hr = midiRects.get(visibleHighMidi);
+        if (hr) drawKeyboardPill(payload.songMaxMidi, hr.centerY, true);
+      }
+      if (showLowTag && payload.songMinMidi !== payload.songMaxMidi) {
+        const lr = midiRects.get(visibleLowMidi);
+        if (lr) drawKeyboardPill(payload.songMinMidi, lr.centerY, true);
       }
     }
 
@@ -260,7 +295,7 @@ export class PianoRollRenderer implements IScoreRenderer {
 
     // 6. MIDI Note Bars (hidden when maskHidePitch is ON)
     if (!payload.isEmpty && !payload.maskHidePitch) {
-      const noteBarH = Math.max(4, semiH - 2);
+      const noteBarH = Math.max(5, semiH - 1.5);
       const noteRadius = Math.min(4, noteBarH / 2);
 
       for (const ml of measureLayouts) {
@@ -286,11 +321,11 @@ export class PianoRollRenderer implements IScoreRenderer {
           }
           ctx.stroke();
 
-          // Print note name inside wide bars (> 26px) in English or Jianpu format (SPEC 3.2.D + CHG-006/017)
-          if (nw > 26 && noteBarH >= 9 && !slice.isGhost && !slice.tiedFromPrev) {
+          // Print note name inside wide bars (> 26px) in English or Jianpu format (SPEC 3.2.D + CHG-006/017/022)
+          if (nw > 26 && noteBarH >= 8 && !slice.isGhost && !slice.tiedFromPrev) {
             const labelColor = slice.isRap ? theme.textPrimary : '#0B1320';
             if (payload.lineLabelMode === 'jianpu' && !slice.isRap) {
-              const jpFont = Math.max(7, Math.min(9.5, noteBarH * 0.46));
+              const jpFont = Math.max(7.5, Math.min(10.5, noteBarH * 0.54));
               drawJianpuPitchText(
                 ctx,
                 nx1 + 5,
@@ -301,7 +336,7 @@ export class PianoRollRenderer implements IScoreRenderer {
                 'left'
               );
             } else {
-              const engFont = Math.max(8, Math.min(10.5, noteBarH * 0.68));
+              const engFont = Math.max(8.5, Math.min(11, noteBarH * 0.72));
               ctx.font = `700 ${engFont}px ui-monospace, SFMono-Regular, Menlo, monospace`;
               ctx.fillStyle = labelColor;
               ctx.textAlign = 'left';

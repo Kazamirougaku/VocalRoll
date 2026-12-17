@@ -504,8 +504,9 @@ export class StaffRenderer implements IScoreRenderer {
       const strokeW = 1.4;
       const strokeInset = strokeW / 2;
 
-      // 7a. Note Heads, Duration Tails, Pitch Labels, Accidentals & Ties
-      for (const ml of measureLayouts) {
+      // 7a. Note Heads, Duration Tails, Pitch Labels, Accidentals (above head) & Ties (deduplicated)
+      for (let mlIndex = 0; mlIndex < measureLayouts.length; mlIndex++) {
+        const ml = measureLayouts[mlIndex];
         for (const slice of ml.slices) {
           const r = stepRects.get(slice.staffStep);
           if (!r) continue;
@@ -514,6 +515,7 @@ export class StaffRenderer implements IScoreRenderer {
           const nx2 = Math.max(nx1 + 4, tickToMeasureX(slice.endTick, ml));
           const nw = Math.max(4, nx2 - nx1);
           const ny = r.top;
+          const headW = Math.min(barH, nw);
 
           const fillColor = getNoteBaseFill(slice, theme);
           const borderColor = getNoteBorderColor(slice, theme);
@@ -527,7 +529,6 @@ export class StaffRenderer implements IScoreRenderer {
             ctx.fill();
           } else {
             // Bordered square head (compressed to nw when tight) + 2/3 opacity borderless tail
-            const headW = Math.min(barH, nw);
             const tailW = nw - headW;
 
             if (tailW > 0.5) {
@@ -597,18 +598,21 @@ export class StaffRenderer implements IScoreRenderer {
           }
           ctx.restore();
 
-          // Accidental with pill backdrop right-aligned to nx1 - 2
+          // Temporary accidental placed ABOVE the notehead (CHG-019) to never crowd notehead text or barlines
           if (slice.accidental !== 'none' && !slice.isGhost && !slice.isRap && !slice.tiedFromPrev) {
             const sym = accidentalKindToSymbol(slice.accidental);
             if (sym) {
-              const accFontSize = Math.max(10, Math.min(14, H * 0.8));
+              const accFontSize = Math.max(10.5, Math.min(14, H * 0.56));
               ctx.save();
               ctx.font = `700 ${accFontSize}px "Segoe UI Symbol", "Noto Music", serif`;
               const symW = ctx.measureText(sym).width;
-              const pillW = symW + 4;
-              const pillH = Math.max(12, accFontSize + 1);
-              const pillX = Math.max(gridLeftX + 1, nx1 - 2 - pillW);
-              const pillY = r.centerY - pillH / 2;
+              const pillW = Math.max(13, symW + 5);
+              const pillH = Math.max(13, accFontSize + 2);
+              const pillX = Math.max(
+                gridLeftX + 1,
+                Math.min(gridRightX - pillW - 1, nx1 + headW / 2 - pillW / 2)
+              );
+              const pillY = Math.max(gridTopY + 1, ny - pillH - 2);
 
               ctx.fillStyle = theme.lyricPillBackground;
               drawRoundedRect(ctx, pillX, pillY, pillW, pillH, 3);
@@ -617,36 +621,38 @@ export class StaffRenderer implements IScoreRenderer {
               ctx.fillStyle = theme.accidentalColor;
               ctx.textAlign = 'center';
               ctx.textBaseline = 'middle';
-              ctx.fillText(sym, pillX + pillW / 2, r.centerY + 0.5);
+              ctx.fillText(sym, pillX + pillW / 2, pillY + pillH / 2 + 0.5);
               ctx.restore();
             }
           }
 
-          // Cross-measure / cross-phrase quadratic Bezier tie arcs
+          // Cross-measure / cross-phrase quadratic Bezier tie arcs (deduplicated within same row, CHG-021):
+          // - Always draw outgoing arc on tiedToNext (spans cleanly across the barline to next bar)
+          // - Only draw incoming arc on tiedFromPrev when this is the FIRST bar of the row (cross-row tie)
           if (slice.tiedToNext && !slice.isGhost) {
             ctx.save();
             ctx.strokeStyle = theme.tieColor;
             ctx.lineWidth = 1.6;
             const arcStartX = Math.max(nx1 + 2, nx2 - Math.min(12, nw * 0.4));
-            const arcEndX = Math.min(gridRightX, nx2 + 8);
+            const arcEndX = Math.min(gridRightX, nx2 + 10);
             const arcY = ny - 1.5;
             ctx.beginPath();
             ctx.moveTo(arcStartX, arcY);
-            ctx.quadraticCurveTo((arcStartX + arcEndX) / 2, arcY - 6, arcEndX, arcY);
+            ctx.quadraticCurveTo((arcStartX + arcEndX) / 2, arcY - 6.5, arcEndX, arcY);
             ctx.stroke();
             ctx.restore();
           }
 
-          if (slice.tiedFromPrev && !slice.isGhost) {
+          if (slice.tiedFromPrev && mlIndex === 0 && !slice.isGhost) {
             ctx.save();
             ctx.strokeStyle = theme.tieColor;
             ctx.lineWidth = 1.6;
-            const arcStartX = Math.max(gridLeftX, nx1 - 7);
+            const arcStartX = Math.max(gridLeftX, nx1 - 8);
             const arcEndX = Math.min(nx2 - 2, nx1 + Math.min(12, nw * 0.4));
             const arcY = ny - 1.5;
             ctx.beginPath();
             ctx.moveTo(arcStartX, arcY);
-            ctx.quadraticCurveTo((arcStartX + arcEndX) / 2, arcY - 6, arcEndX, arcY);
+            ctx.quadraticCurveTo((arcStartX + arcEndX) / 2, arcY - 6.5, arcEndX, arcY);
             ctx.stroke();
             ctx.restore();
           }
