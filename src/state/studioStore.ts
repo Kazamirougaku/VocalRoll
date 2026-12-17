@@ -78,6 +78,7 @@ function createInitialState(): StudioState {
 
     isPlaying: false,
     loopMode: 'off',
+    playbackRate: 1.0,
     currentTimelineMs: 0,
     totalTimelineMs: 0,
     activePhraseIndex: 0,
@@ -685,6 +686,13 @@ class StudioStore {
     audioEngine.setLoopRange(loop.start, loop.end, this.state.totalTimelineMs);
   }
 
+  async setPlaybackRate(rate: number): Promise<void> {
+    const clamped = Math.round(Math.max(0.25, Math.min(2.0, rate)) * 100) / 100;
+    if (Math.abs(clamped - this.state.playbackRate) < 1e-4) return;
+    this.setState({ playbackRate: clamped });
+    await audioEngine.setPlaybackRate(clamped);
+  }
+
   // --- Mixer, Mic & Recording ---
 
   updateMixer(patch: Partial<MixerState>): void {
@@ -719,6 +727,15 @@ class StudioStore {
         '開始錄音前，請先在「麥克風與調音誤差」卡片中開啟麥克風。',
         undefined,
         'info'
+      );
+      return;
+    }
+    if (Math.abs(this.state.playbackRate - 1.0) > 1e-3) {
+      this.showAlert(
+        '請先切回 100% 原速',
+        '為確保錄音檔與樂譜／伴奏時間軸精準對齊，請先將播放速度調回 100% 後再開始錄音。',
+        undefined,
+        'warning'
       );
       return;
     }

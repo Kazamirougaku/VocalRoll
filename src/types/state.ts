@@ -116,6 +116,7 @@ export interface StudioState {
   // Playback
   isPlaying: boolean;
   loopMode: LoopMode;
+  playbackRate: number; // 0.25..2.0 (25%..200%)
   currentTimelineMs: number;
   totalTimelineMs: number;
   activePhraseIndex: number; // 0-based

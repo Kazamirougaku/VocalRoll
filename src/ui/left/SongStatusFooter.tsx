@@ -20,7 +20,11 @@ export function SongStatusFooter() {
       const tick = converter.scoreMsToTick(scoreMs);
       const bb = converter.tickToBarBeat(tick);
       barBeatText = `${bb.bar}:${bb.beat.toFixed(1)}`;
-      bpmText = String(Math.round(converter.getTempoAtTick(tick)));
+      const baseBpm = Math.round(converter.getTempoAtTick(tick));
+      bpmText =
+        Math.abs(state.playbackRate - 1.0) > 1e-3
+          ? `${baseBpm} (×${Math.round(state.playbackRate * 100)}%)`
+          : String(baseBpm);
       timeSigText = `${bb.numerator}/${bb.denominator}`;
     }
   }

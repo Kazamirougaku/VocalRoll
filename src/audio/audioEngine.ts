@@ -84,6 +84,7 @@ export class AudioEngine {
 
   private isPlaying = false;
   private semitoneShift = 0;
+  private playbackRate = 1.0; // 0.25..2.0 (CHG-027)
   private audioOffsetMs = 0;
   private totalScoreMs = 0;
   private totalTimelineMs = 0;
@@ -160,7 +161,8 @@ export class AudioEngine {
     const audioStartTimelineMs = this.audioOffsetMs < 0 ? -this.audioOffsetMs : 0;
 
     if (this.hasAccompaniment && this.useStretchClock && now >= this.playAnchorCtxTime) {
-      const audioSec = this.stretchInputTime + Math.max(0, now - this.stretchAnchorCtxTime);
+      const audioSec =
+        this.stretchInputTime + Math.max(0, now - this.stretchAnchorCtxTime) * this.playbackRate;
       return Math.max(0, audioSec * 1000 + audioStartTimelineMs);
     }
 
@@ -168,7 +170,7 @@ export class AudioEngine {
       return this.playAnchorTimelineMs;
     }
 
-    const elapsedMs = (now - this.playAnchorCtxTime) * 1000;
+    const elapsedMs = (now - this.playAnchorCtxTime) * 1000 * this.playbackRate;
     const pos = this.playAnchorTimelineMs + elapsedMs;
 
     if (this.hasAccompaniment && !this.useStretchClock && pos >= audioStartTimelineMs) {
@@ -333,6 +335,19 @@ export class AudioEngine {
     }
   }
 
+  async setPlaybackRate(rate: number): Promise<void> {
+    const clamped = Math.max(0.25, Math.min(2.0, Number.isFinite(rate) ? rate : 1.0));
+    if (Math.abs(clamped - this.playbackRate) < 1e-4) return;
+    if (this.recorder.recordingActive) {
+      this.stopRecordingInternal();
+    }
+    const curMs = this.getCurrentTimelineMs();
+    this.playbackRate = clamped;
+    if (this.isPlaying && this.audioCtx) {
+      await this.schedulePlaybackFrom(curMs);
+    }
+  }
+
   async play(
     fromTimelineMs: number,
     loopStart: number | null,
@@ -475,18 +490,18 @@ export class AudioEngine {
           output: tSync,
           active: true,
           input: audioSec,
-          rate: 1.0,
+          rate: this.playbackRate,
           semitones: this.semitoneShift,
         });
       } else {
         // Negative offset: accompaniment stays silent until |audioOffsetMs|
         this.useStretchClock = false;
-        const delaySec = (audioStartTimelineMs - timelineMs) / 1000;
+        const delaySec = (audioStartTimelineMs - timelineMs) / (1000 * this.playbackRate);
         await this.stretchNode.schedule({
           output: tSync + delaySec,
           active: true,
           input: 0,
-          rate: 1.0,
+          rate: this.playbackRate,
           semitones: this.semitoneShift,
         });
       }
@@ -507,6 +522,7 @@ export class AudioEngine {
     const offSec = this.recorder.offsetMs / 1000;
     const src = this.audioCtx.createBufferSource();
     src.buffer = audioBuf;
+    src.playbackRate.setValueAtTime(this.playbackRate, tSync);
     src.connect(this.playbackGainNode);
 
     if (offSec >= 0) {
@@ -524,7 +540,7 @@ export class AudioEngine {
           this.activePlaybackSource = src;
         }
       } else {
-        const waitSec = delay - songStartSec;
+        const waitSec = (delay - songStartSec) / this.playbackRate;
         src.start(tSync + waitSec, 0);
         this.activePlaybackSource = src;
       }
@@ -596,7 +612,9 @@ export class AudioEngine {
     if (!this.isPlaying || !this.audioCtx || !this.guideGainNode) return;
     const nowCtx = this.audioCtx.currentTime;
     const curTlMs = this.getCurrentTimelineMs();
-    const lookaheadMs = 100;
+    const rate = this.playbackRate;
+    // Scale lookahead timeline window by rate so high speeds (up to 2.0x) always schedule ahead cleanly
+    const lookaheadMs = 110 * Math.max(1, rate);
 
     for (let i = 0; i < this.guideEvents.length; i++) {
       if (this.scheduledEventIndices.has(i)) continue;
@@ -611,8 +629,8 @@ export class AudioEngine {
       if (evStartTl > curTlMs + lookaheadMs) break;
 
       this.scheduledEventIndices.add(i);
-      const startDeltaSec = Math.max(0, (evStartTl - curTlMs) / 1000);
-      const durSec = Math.max(0.03, (evEndTl - Math.max(evStartTl, curTlMs)) / 1000);
+      const startDeltaSec = Math.max(0, (evStartTl - curTlMs) / (1000 * rate));
+      const durSec = Math.max(0.03, (evEndTl - Math.max(evStartTl, curTlMs)) / (1000 * rate));
       const t0 = Math.max(nowCtx, this.playAnchorCtxTime) + startDeltaSec;
 
       if (ev.isRap) {

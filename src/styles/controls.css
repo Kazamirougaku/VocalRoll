@@ -63,6 +63,42 @@
   font-size: 11.5px;
 }
 
+.btn-xs {
+  padding: 2px 3px;
+  font-size: 10.5px;
+}
+
+.speed-control-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.speed-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.speed-value {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.speed-value.is-modified {
+  color: var(--accent-color);
+}
+
+.speed-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 3px;
+}
+
 .btn-accent {
   background-color: rgba(56, 189, 248, 0.18);
   border-color: var(--accent-color);

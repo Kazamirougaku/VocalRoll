@@ -22,6 +22,8 @@ function getLoopLabel(mode: LoopMode): string {
   }
 }
 
+const SPEED_PRESETS = [25, 50, 75, 100, 150, 200] as const;
+
 export function PlaybackBar() {
   const state = useStudioState();
   const [barInput, setBarInput] = useState('1');
@@ -29,6 +31,7 @@ export function PlaybackBar() {
   const phrases = state.project?.phrases ?? [];
   const hasPlayable = state.totalTimelineMs > 0;
   const hasPhrases = phrases.length > 0;
+  const speedPercent = Math.round(state.playbackRate * 100);
 
   const handleJumpBar = () => {
     const parsed = Number.parseInt(barInput, 10);
@@ -158,6 +161,42 @@ export function PlaybackBar() {
         >
           ▶
         </button>
+      </div>
+
+      {/* Playback Speed Control (25%..200%, slider + quick presets, CHG-027) */}
+      <div className="speed-control-block">
+        <div className="speed-header-row">
+          <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>播放速度</span>
+          <span
+            className={`speed-value tabular-nums ${speedPercent !== 100 ? 'is-modified' : ''}`}
+          >
+            {speedPercent}%
+          </span>
+        </div>
+
+        <input
+          type="range"
+          className="range-slider"
+          aria-label="播放速度調整（25% 至 200%）"
+          min={25}
+          max={200}
+          step={5}
+          value={speedPercent}
+          onChange={(e) => void studioStore.setPlaybackRate(Number(e.target.value) / 100)}
+        />
+
+        <div className="speed-preset-grid">
+          {SPEED_PRESETS.map((pct) => (
+            <button
+              key={pct}
+              type="button"
+              className={`btn btn-xs tabular-nums ${speedPercent === pct ? 'btn-active' : ''}`}
+              onClick={() => void studioStore.setPlaybackRate(pct / 100)}
+            >
+              {pct}%
+            </button>
+          ))}
+        </div>
       </div>
     </section>
   );

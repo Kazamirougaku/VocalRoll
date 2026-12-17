@@ -180,6 +180,14 @@
 - **變更內容**：
   - 比照 `[英文 C4 | 簡譜 1]`（`CHG-015`），將最右側 `[五線譜 | MIDI 編輯器]` 亦改為單一整塊可點擊切換之 Toggle 控制項，點擊範圍內任意處即可直接切換視圖模式。
 
+## CHG-027：新增播放速度控制（25%～200%，含滑桿與快速按鈕）
+- **日期**：2026-12-17
+- **影響範圍**：`SPEC_v01.md` §2.4、§6.1、`src/types/state.ts`、`src/audio/audioEngine.ts`、`src/state/studioStore.ts`、`src/ui/right/PlaybackBar.tsx`、`src/ui/left/SongStatusFooter.tsx`、`src/styles/controls.css`
+- **變更內容**：
+  - 於右側第 3 張卡片「播放控制與跳轉」最下方（小節／樂句切換下方）新增「播放速度」控制區，支援 `25%～200%`（`0.25x～2.0x`）調整，具備連續滑桿（5% 刻度）與 6 顆快速預設鈕（`25% / 50% / 75% / 100% / 150% / 200%`）。
+  - 音訊引擎採變速不變調同步：`SignalsmithStretch` 伴奏、`Lookahead` 提示音／響板、錄音回放與 60fps 掃描線皆依 `playbackRate` 同步縮放時間軸並維持原音高；播放中調整速度即時無縫重排；錄音功能於非 100% 速度時提醒切回原速以確保人聲時間軸精度。
+
+
 
 
 
